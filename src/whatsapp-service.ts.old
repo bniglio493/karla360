@@ -1,0 +1,212 @@
+import { makeWASocket, DisconnectReason, useMultiFileAuthState, ConnectionState } from '@whiskeysockets/baileys'
+import { Boom } from '@hapi/boom'
+import * as pino from 'pino'
+import * as qrcode from 'qrcode-terminal'
+import { promises as fs } from 'fs'
+import * as path from 'path'
+
+export class WhatsAppService {
+  private socket: any = null
+  private isConnecting = false
+  private reconnectAttempts = 0
+  private maxReconnectAttempts = 5
+  private reconnectDelay = 5000
+
+  constructor() {
+    // CORREÇÃO CRÍTICA: Desabilitar extensões WebSocket nativas que causam bufferUtil.mask error
+    process.env.WS_NO_BUFFER_UTIL = 'true'
+    process.env.WS_NO_UTF_8_VALIDATE = 'true'
+  }
+
+  async initialize(): Promise<void> {
+    if (this.isConnecting) {
+      console.log('⚠️ Já está conectando, aguardando...')
+      return
+    }
+
+    this.isConnecting = true
+    console.log('🚀 Inicializando WhatsApp Service...')
+
+    try {
+      // CORREÇÃO CRÍTICA: Logger fix
+      const logger = pino({
+        level: 'silent'
+      })
+
+      // Limpar sessão anterior para forçar novo QR Code
+      await this.cleanSession()
+
+      // Criar estado de autenticação
+      const { state, saveCreds } = await useMultiFileAuthState('baileys_session')
+
+      // Criar socket com configurações otimizadas
+      this.socket = makeWASocket({
+        auth: state,
+        logger: logger, // CORREÇÃO CRÍTICA: Passar logger configurado
+        browser: ['Cursor-Agent', 'Chrome', '4.0'],
+        connectTimeoutMs: 60_000,
+        keepAliveIntervalMs: 30_000,
+        retryRequestDelayMs: 250,
+        maxMsgRetryCount: 5,
+        defaultQueryTimeoutMs: 0,
+        shouldIgnoreJid: () => false,
+        markOnlineOnConnect: true,
+        generateHighQualityLinkPreview: false
+      })
+
+      // Configurar listeners de eventos
+      this.setupEventListeners(saveCreds)
+
+      console.log('✅ WhatsApp Service inicializado com sucesso')
+
+    } catch (error) {
+      console.error('❌ Erro ao inicializar WhatsApp Service:', error)
+      this.isConnecting = false
+      throw error
+    }
+  }
+
+  private async cleanSession(): Promise<void> {
+    try {
+      const sessionPath = 'baileys_session'
+      await fs.access(sessionPath)
+      await fs.rm(sessionPath, { recursive: true, force: true })
+      console.log('🗑️ Sessão anterior limpa com sucesso')
+    } catch (error) {
+      console.log('ℹ️ Nenhuma sessão anterior encontrada')
+    }
+  }
+
+  private setupEventListeners(saveCreds: () => Promise<void>): void {
+    if (!this.socket) return
+
+    // Salvar credenciais quando atualizadas
+    this.socket.ev.on('creds.update', saveCreds)
+
+    // Listener de atualização de conexão
+    this.socket.ev.on('connection.update', async (update: Partial<ConnectionState>) => {
+      const { connection, lastDisconnect, qr } = update
+
+      console.log('🔄 Atualização de conexão:', {
+        connection,
+        lastDisconnect: !!lastDisconnect,
+        qr: !!qr,
+        qrValue: qr ? qr.substring(0, 50) + '...' : 'null'
+      })
+
+      // MONITORAMENTO DE QR CODE
+      if (qr) {
+        console.log('📱 QR Code recebido, exibindo no terminal...')
+        try {
+          qrcode.generate(qr, { small: true })
+        } catch (error) {
+          console.log('QR Code (string):', qr)
+        }
+      }
+
+      // LÓGICA DE AUTO-RECONEXÃO INTELIGENTE
+      if (connection === 'close') {
+        const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
+        const isLoggedOut = statusCode === DisconnectReason.loggedOut
+        const shouldReconnect = !isLoggedOut && this.reconnectAttempts < this.maxReconnectAttempts
+
+        console.log('🔌 Conexão fechada:', {
+          statusCode,
+          isLoggedOut,
+          shouldReconnect,
+          attempts: this.reconnectAttempts
+        })
+
+        if (isLoggedOut) {
+          // LOGOUT DEFINITIVO - Deletar sessão e forçar novo login
+          console.log('🚪 Logout definitivo detectado, limpando sessão...')
+          await this.cleanSession()
+          
+          this.isConnecting = false
+          this.reconnectAttempts = 0
+          
+          // Reinicializar imediatamente para forçar QR Code
+          setTimeout(() => {
+            this.initialize().catch(console.error)
+          }, 1000)
+          
+        } else if (shouldReconnect) {
+          // FALHA RECUPERÁVEL - Tentar reconectar
+          console.log(`🔄 Tentativa de reconexão ${this.reconnectAttempts + 1}/${this.maxReconnectAttempts}`)
+          this.reconnectAttempts++
+          this.isConnecting = false
+          
+          setTimeout(() => {
+            this.initialize().catch(console.error)
+          }, this.reconnectDelay)
+          
+        } else {
+          // LIMITE DE TENTATIVAS ATINGIDO
+          console.log('❌ Reconexão não possível ou limite de tentativas atingido')
+          this.isConnecting = false
+        }
+        
+      } else if (connection === 'open') {
+        // CONEXÃO ESTABELECIDA COM SUCESSO
+        console.log('✅ Conectado ao WhatsApp!')
+        this.reconnectAttempts = 0
+        this.isConnecting = false
+      }
+    })
+
+    // Listener de mensagens
+    this.socket.ev.on('messages.upsert', (m) => {
+      console.log('📨 Mensagem recebida:', m)
+    })
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.socket) {
+      await this.socket.logout()
+      this.socket = null
+    }
+    this.isConnecting = false
+    this.reconnectAttempts = 0
+  }
+
+  isConnected(): boolean {
+    return this.socket && this.socket.user
+  }
+
+  getStatus() {
+    return {
+      isConnected: this.isConnected(),
+      isConnecting: this.isConnecting,
+      reconnectAttempts: this.reconnectAttempts,
+      socket: this.socket ? {
+        user: this.socket.user,
+        isConnected: this.isConnected()
+      } : null
+    }
+  }
+}
+
+// Função de teste
+async function testWhatsAppService() {
+  const service = new WhatsAppService()
+  
+  try {
+    await service.initialize()
+    
+    // Manter o processo rodando
+    process.on('SIGINT', async () => {
+      console.log('\n🛑 Desconectando...')
+      await service.disconnect()
+      process.exit(0)
+    })
+    
+  } catch (error) {
+    console.error('❌ Erro no teste:', error)
+    process.exit(1)
+  }
+}
+
+// Executar teste se chamado diretamente
+if (require.main === module) {
+  testWhatsAppService()
+}

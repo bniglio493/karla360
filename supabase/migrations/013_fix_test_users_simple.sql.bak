@@ -1,0 +1,35 @@
+-- Migration: 013_fix_test_users_simple.sql
+-- Description: Configura tipos de assinatura para usuários de teste existentes
+-- Date: 2025-01-13
+
+-- Atualizar usuário Corretor
+UPDATE public.users 
+SET 
+  subscription_type_id = (SELECT id FROM subscription_types WHERE type = 'CORRETOR'),
+  subscription_status = 'ACTIVE',
+  full_name = 'Carlos Corretor Costa'
+WHERE email = 'corretor@test.com';
+
+-- Atualizar usuário Imobiliária
+UPDATE public.users 
+SET 
+  subscription_type_id = (SELECT id FROM subscription_types WHERE type = 'IMOBILIARIA'),
+  subscription_status = 'ACTIVE',
+  full_name = 'Maria Imobiliária Santos'
+WHERE email = 'imobiliaria@test.com';
+
+-- Atualizar usuário Broker
+UPDATE public.users 
+SET 
+  subscription_type_id = (SELECT id FROM subscription_types WHERE type = 'BROKER'),
+  subscription_status = 'ACTIVE',
+  full_name = 'João Broker Silva'
+WHERE email = 'broker@test.com';
+
+-- Atualizar usuário de fallback
+UPDATE public.users 
+SET 
+  subscription_type_id = (SELECT id FROM subscription_types WHERE type = 'CORRETOR'),
+  subscription_status = 'ACTIVE',
+  full_name = 'Usuário Teste'
+WHERE email = 'test@fokus360.com';

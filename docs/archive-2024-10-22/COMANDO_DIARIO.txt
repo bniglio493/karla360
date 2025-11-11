@@ -1,0 +1,48 @@
+
+═══════════════════════════════════════════════════════════
+         FOKUS360 - COMANDO PARA USAR TODO DIA
+═══════════════════════════════════════════════════════════
+
+
+🚀 COPIE E COLE ESTE COMANDO NO TERMINAL:
+
+
+cd /Users/brunoniglio/fokus360 && ./INICIAR_SISTEMA_COMPLETO.sh
+
+
+═══════════════════════════════════════════════════════════
+
+DEPOIS ABRA NO NAVEGADOR:
+
+http://localhost:3000/auth/signin
+
+USUÁRIOS ADMIN DISPONÍVEIS:
+
+  Opção 1:
+    Email: demo@fokus360.com
+    Senha: senha123
+    Nome: Corretor Premium
+    
+  Opção 2:
+    Email: corretor@teste.com
+    Senha: senha123
+    Nome: Corretor Teste
+
+═══════════════════════════════════════════════════════════
+
+                  ✅ É SÓ ISSO!
+
+═══════════════════════════════════════════════════════════
+
+
+📝 OUTROS COMANDOS ÚTEIS:
+
+Para ver status:
+  cd /Users/brunoniglio/fokus360 && ./verificar-sistema.sh
+
+Para parar tudo:
+  cd /Users/brunoniglio/fokus360 && ./parar-sistema.sh
+
+
+═══════════════════════════════════════════════════════════
+

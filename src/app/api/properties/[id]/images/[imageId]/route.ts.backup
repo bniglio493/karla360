@@ -1,0 +1,198 @@
+import { createClient } from '@/lib/supabase/server'
+import { deletePropertyImage } from '@/lib/storage/property-images'
+import { NextRequest, NextResponse } from 'next/server'
+
+// DELETE /api/properties/[id]/images/[imageId] - Deletar uma imagem
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string; imageId: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar a imagem
+    const { data: image, error: fetchError } = await supabase
+      .from('property_images')
+      .select('*, properties!inner(user_id)')
+      .eq('id', params.imageId)
+      .eq('property_id', params.id)
+      .single()
+
+    if (fetchError || !image) {
+      return NextResponse.json(
+        { error: 'Imagem não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Verificar se o usuário é o dono da propriedade
+    if (image.properties.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Você não tem permissão para deletar esta imagem' },
+        { status: 403 }
+      )
+    }
+
+    // Deletar do Storage
+    try {
+      await deletePropertyImage(image.storage_path)
+    } catch (storageError) {
+      console.error('Erro ao deletar do storage (continuando):', storageError)
+      // Continua mesmo se falhar no storage (a imagem no DB será deletada)
+    }
+
+    // Deletar do banco de dados
+    const { error: deleteError } = await supabase
+      .from('property_images')
+      .delete()
+      .eq('id', params.imageId)
+
+    if (deleteError) {
+      console.error('Erro ao deletar imagem do banco:', deleteError)
+      return NextResponse.json(
+        { error: 'Erro ao deletar imagem' },
+        { status: 500 }
+      )
+    }
+
+    // Se era a capa, definir a próxima imagem como capa
+    if (image.is_cover) {
+      const { data: nextImage } = await supabase
+        .from('property_images')
+        .select('id')
+        .eq('property_id', params.id)
+        .order('order_index', { ascending: true })
+        .limit(1)
+        .single()
+
+      if (nextImage) {
+        await supabase
+          .from('property_images')
+          .update({ is_cover: true })
+          .eq('id', nextImage.id)
+      }
+    }
+
+    return NextResponse.json(
+      { message: 'Imagem deletada com sucesso' },
+      { status: 200 }
+    )
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// PUT /api/properties/[id]/images/[imageId] - Atualizar imagem (cover, order)
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: { id: string; imageId: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar a imagem
+    const { data: image, error: fetchError } = await supabase
+      .from('property_images')
+      .select('*, properties!inner(user_id)')
+      .eq('id', params.imageId)
+      .eq('property_id', params.id)
+      .single()
+
+    if (fetchError || !image) {
+      return NextResponse.json(
+        { error: 'Imagem não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Verificar se o usuário é o dono da propriedade
+    if (image.properties.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Você não tem permissão para atualizar esta imagem' },
+        { status: 403 }
+      )
+    }
+
+    // Parse do body
+    const body = await request.json()
+    const updateData: any = {}
+
+    // Atualizar is_cover
+    if (body.is_cover !== undefined) {
+      updateData.is_cover = body.is_cover
+
+      // Se estiver definindo como capa, remover capa de outras imagens
+      if (body.is_cover === true) {
+        await supabase
+          .from('property_images')
+          .update({ is_cover: false })
+          .eq('property_id', params.id)
+          .neq('id', params.imageId)
+      }
+    }
+
+    // Atualizar order_index
+    if (body.order_index !== undefined) {
+      updateData.order_index = body.order_index
+    }
+
+    // Se não houver nada para atualizar
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json(
+        { error: 'Nenhum campo para atualizar' },
+        { status: 400 }
+      )
+    }
+
+    // Atualizar imagem
+    const { data: updatedImage, error: updateError } = await supabase
+      .from('property_images')
+      .update(updateData)
+      .eq('id', params.imageId)
+      .select()
+      .single()
+
+    if (updateError) {
+      console.error('Erro ao atualizar imagem:', updateError)
+      return NextResponse.json(
+        { error: 'Erro ao atualizar imagem' },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({ image: updatedImage })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+

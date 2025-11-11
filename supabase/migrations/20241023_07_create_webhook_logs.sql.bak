@@ -1,0 +1,78 @@
+-- Criar tabela webhook_logs
+-- Migration: 20241023_07_create_webhook_logs
+-- Descrição: Logs de webhooks do Stripe para debugging
+
+-- Criar tabela webhook_logs
+CREATE TABLE IF NOT EXISTS public.webhook_logs (
+    id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+    event_id TEXT UNIQUE NOT NULL, -- ID do evento no Stripe (evt_...)
+    event_type TEXT NOT NULL, -- 'customer.subscription.created', etc
+    payload JSONB NOT NULL, -- Payload completo do webhook
+    status TEXT NOT NULL CHECK (status IN ('success', 'failed', 'pending')),
+    error_message TEXT,
+    processing_time_ms INTEGER, -- Tempo de processamento em ms
+    retry_count INTEGER DEFAULT 0,
+    processed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- RLS para webhook_logs (apenas admins)
+ALTER TABLE public.webhook_logs ENABLE ROW LEVEL SECURITY;
+
+-- Policy: Apenas admins podem ver logs
+CREATE POLICY "Only admins can view webhook logs." ON public.webhook_logs
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.users 
+      WHERE id = auth.uid() 
+      AND role IN ('ADMIN', 'SUPERADMIN')
+    )
+  );
+
+-- Policy: System pode inserir logs
+CREATE POLICY "System can insert webhook logs." ON public.webhook_logs
+  FOR INSERT WITH CHECK (true);
+
+-- Policy: System pode atualizar logs
+CREATE POLICY "System can update webhook logs." ON public.webhook_logs
+  FOR UPDATE USING (true);
+
+-- Índices para performance
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_event_id 
+ON public.webhook_logs(event_id);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_event_type 
+ON public.webhook_logs(event_type);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_status 
+ON public.webhook_logs(status);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_created_at 
+ON public.webhook_logs(created_at DESC);
+
+-- Função para limpar logs antigos (manter apenas últimos 30 dias)
+CREATE OR REPLACE FUNCTION public.cleanup_old_webhook_logs()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    deleted_count INTEGER;
+BEGIN
+    DELETE FROM public.webhook_logs
+    WHERE created_at < NOW() - INTERVAL '30 days'
+    AND status = 'success'; -- Manter logs de erro por mais tempo
+    
+    GET DIAGNOSTICS deleted_count = ROW_COUNT;
+    RETURN deleted_count;
+END;
+$$;
+
+-- Comentários
+COMMENT ON TABLE public.webhook_logs IS 'Logs de webhooks do Stripe para debugging';
+COMMENT ON COLUMN public.webhook_logs.event_id IS 'ID único do evento no Stripe (evt_...)';
+COMMENT ON COLUMN public.webhook_logs.event_type IS 'Tipo do evento (customer.subscription.created, etc)';
+COMMENT ON COLUMN public.webhook_logs.payload IS 'Payload JSON completo do webhook';
+COMMENT ON COLUMN public.webhook_logs.processing_time_ms IS 'Tempo de processamento em milissegundos';
+COMMENT ON FUNCTION public.cleanup_old_webhook_logs() IS 'Remove logs de sucesso com mais de 30 dias';
+

@@ -1,0 +1,199 @@
+-- Migration: Leadership Groups System
+-- Created: 2025-01-23
+-- Description: Sistema completo de Grupos de Liderança para Imobiliárias
+
+-- Tabela de Grupos de Liderança
+CREATE TABLE IF NOT EXISTS leadership_groups (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  description TEXT,
+  leader_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  leader_name VARCHAR(255) NOT NULL,
+  leader_email VARCHAR(255) NOT NULL,
+  max_agents INTEGER DEFAULT 10 CHECK (max_agents > 0 AND max_agents <= 50),
+  color VARCHAR(7) DEFAULT '#3B82F6',
+  icon VARCHAR(50) DEFAULT 'users',
+  status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'trial')),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Tabela de Agentes dos Grupos
+CREATE TABLE IF NOT EXISTS group_agents (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  group_id UUID NOT NULL REFERENCES leadership_groups(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_name VARCHAR(255) NOT NULL,
+  user_email VARCHAR(255) NOT NULL,
+  role VARCHAR(20) DEFAULT 'agent' CHECK (role IN ('leader', 'agent')),
+  joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  performance INTEGER DEFAULT 0 CHECK (performance >= 0 AND performance <= 100),
+  UNIQUE(group_id, user_id)
+);
+
+-- Índices para performance
+CREATE INDEX IF NOT EXISTS idx_leadership_groups_organization ON leadership_groups(organization_id);
+CREATE INDEX IF NOT EXISTS idx_leadership_groups_leader ON leadership_groups(leader_id);
+CREATE INDEX IF NOT EXISTS idx_leadership_groups_status ON leadership_groups(status);
+CREATE INDEX IF NOT EXISTS idx_group_agents_group ON group_agents(group_id);
+CREATE INDEX IF NOT EXISTS idx_group_agents_user ON group_agents(user_id);
+
+-- RLS (Row Level Security)
+ALTER TABLE leadership_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE group_agents ENABLE ROW LEVEL SECURITY;
+
+-- Políticas de segurança para leadership_groups
+CREATE POLICY "Users can view groups in their organization" ON leadership_groups
+  FOR SELECT USING (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    )
+  );
+
+CREATE POLICY "Users can create groups in their organization" ON leadership_groups
+  FOR INSERT WITH CHECK (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    )
+  );
+
+CREATE POLICY "Users can update groups in their organization" ON leadership_groups
+  FOR UPDATE USING (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    )
+  );
+
+CREATE POLICY "Users can delete groups in their organization" ON leadership_groups
+  FOR DELETE USING (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    )
+  );
+
+-- Políticas de segurança para group_agents
+CREATE POLICY "Users can view agents in their organization groups" ON group_agents
+  FOR SELECT USING (
+    group_id IN (
+      SELECT id FROM leadership_groups 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+CREATE POLICY "Users can add agents to groups in their organization" ON group_agents
+  FOR INSERT WITH CHECK (
+    group_id IN (
+      SELECT id FROM leadership_groups 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+CREATE POLICY "Users can update agents in their organization groups" ON group_agents
+  FOR UPDATE USING (
+    group_id IN (
+      SELECT id FROM leadership_groups 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+CREATE POLICY "Users can remove agents from groups in their organization" ON group_agents
+  FOR DELETE USING (
+    group_id IN (
+      SELECT id FROM leadership_groups 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- Função para atualizar updated_at
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Trigger para atualizar updated_at
+CREATE TRIGGER update_leadership_groups_updated_at 
+  BEFORE UPDATE ON leadership_groups 
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Função para validar se o líder é um usuário válido
+CREATE OR REPLACE FUNCTION validate_leader()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Verificar se o líder existe e pertence à mesma organização
+  IF NOT EXISTS (
+    SELECT 1 FROM users 
+    WHERE id = NEW.leader_id 
+    AND organization_id = NEW.organization_id
+  ) THEN
+    RAISE EXCEPTION 'Líder deve pertencer à mesma organização';
+  END IF;
+  
+  RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Trigger para validar líder
+CREATE TRIGGER validate_leadership_group_leader
+  BEFORE INSERT OR UPDATE ON leadership_groups
+  FOR EACH ROW EXECUTE FUNCTION validate_leader();
+
+-- Função para adicionar o líder automaticamente como agente do grupo
+CREATE OR REPLACE FUNCTION add_leader_as_agent()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Adicionar o líder como agente do grupo
+  INSERT INTO group_agents (group_id, user_id, user_name, user_email, role, performance)
+  VALUES (NEW.id, NEW.leader_id, NEW.leader_name, NEW.leader_email, 'leader', 0);
+  
+  RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Trigger para adicionar líder como agente
+CREATE TRIGGER add_leader_as_group_agent
+  AFTER INSERT ON leadership_groups
+  FOR EACH ROW EXECUTE FUNCTION add_leader_as_agent();
+
+-- Função para atualizar estatísticas dos grupos
+CREATE OR REPLACE FUNCTION update_group_stats()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Esta função pode ser usada para atualizar estatísticas em tempo real
+  -- Por enquanto, apenas retorna o registro
+  RETURN COALESCE(NEW, OLD);
+END;
+$$ language 'plpgsql';
+
+-- Comentários para documentação
+COMMENT ON TABLE leadership_groups IS 'Grupos de liderança das imobiliárias';
+COMMENT ON TABLE group_agents IS 'Agentes (corretores) associados aos grupos de liderança';
+
+COMMENT ON COLUMN leadership_groups.name IS 'Nome do grupo de liderança';
+COMMENT ON COLUMN leadership_groups.description IS 'Descrição do grupo e seus objetivos';
+COMMENT ON COLUMN leadership_groups.leader_id IS 'ID do usuário líder do grupo';
+COMMENT ON COLUMN leadership_groups.leader_name IS 'Nome do líder (cache para performance)';
+COMMENT ON COLUMN leadership_groups.leader_email IS 'Email do líder (cache para performance)';
+COMMENT ON COLUMN leadership_groups.max_agents IS 'Número máximo de agentes no grupo';
+COMMENT ON COLUMN leadership_groups.color IS 'Cor do grupo (hex)';
+COMMENT ON COLUMN leadership_groups.icon IS 'Ícone do grupo';
+COMMENT ON COLUMN leadership_groups.status IS 'Status do grupo: active, inactive, trial';
+
+COMMENT ON COLUMN group_agents.group_id IS 'ID do grupo de liderança';
+COMMENT ON COLUMN group_agents.user_id IS 'ID do usuário agente';
+COMMENT ON COLUMN group_agents.user_name IS 'Nome do agente (cache para performance)';
+COMMENT ON COLUMN group_agents.user_email IS 'Email do agente (cache para performance)';
+COMMENT ON COLUMN group_agents.role IS 'Papel do agente: leader ou agent';
+COMMENT ON COLUMN group_agents.joined_at IS 'Data de entrada no grupo';
+COMMENT ON COLUMN group_agents.performance IS 'Performance do agente (0-100)';

@@ -1,0 +1,244 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import { getBaileysStatus } from '@/lib/whatsapp-baileys'
+
+export interface WhatsAppStatus {
+  isConnected: boolean
+  qrCode?: string
+  phoneNumber?: string
+  connectionState?: string
+  error?: string
+  channelType: 'BAILEYS' | 'WHATSAPP_WEB'
+}
+
+export interface WhatsAppUnifiedHook {
+  status: WhatsAppStatus | null
+  isLoading: boolean
+  error: string | null
+  startConnection: () => Promise<void>
+  stopConnection: () => Promise<void>
+  sendMessage: (to: string, message: string) => Promise<void>
+  clearCredentials: () => Promise<void>
+}
+
+export function useWhatsAppUnified(
+  agentId: string, 
+  channelType: 'BAILEYS' | 'WHATSAPP_WEB' = 'BAILEYS'
+): WhatsAppUnifiedHook {
+  const [status, setStatus] = useState<WhatsAppStatus | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Função para buscar status
+  const fetchStatus = useCallback(async () => {
+    if (!agentId) return
+
+    try {
+      if (channelType === 'BAILEYS') {
+        const baileysStatus = getBaileysStatus(agentId)
+        setStatus(baileysStatus ? { ...baileysStatus, channelType: 'BAILEYS' } : null)
+      } else {
+        // Implementar para whatsapp-web.js se necessário
+        const response = await fetch(`/api/whatsapp-web/${agentId}`)
+        if (response.ok) {
+          const data = await response.json()
+          setStatus(data.status ? { ...data.status, channelType: 'WHATSAPP_WEB' } : null)
+        } else {
+          setStatus(null)
+        }
+      }
+      setError(null)
+    } catch (err) {
+      console.error('Erro ao buscar status:', err)
+      setError(err instanceof Error ? err.message : 'Erro desconhecido')
+      setStatus(null)
+    }
+  }, [agentId, channelType])
+
+  // Função para iniciar conexão
+  const startConnection = useCallback(async () => {
+    if (!agentId) return
+
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      if (channelType === 'BAILEYS') {
+        const response = await fetch('/api/baileys/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao iniciar Baileys')
+        }
+
+        const data = await response.json()
+        setStatus({ ...data.status, channelType: 'BAILEYS' })
+      } else {
+        const response = await fetch('/api/whatsapp-web/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao iniciar WhatsApp Web')
+        }
+
+        const data = await response.json()
+        setStatus({ ...data.status, channelType: 'WHATSAPP_WEB' })
+      }
+    } catch (err) {
+      console.error('Erro ao iniciar conexão:', err)
+      setError(err instanceof Error ? err.message : 'Erro desconhecido')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [agentId, channelType])
+
+  // Função para parar conexão
+  const stopConnection = useCallback(async () => {
+    if (!agentId) return
+
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      if (channelType === 'BAILEYS') {
+        const response = await fetch(`/api/baileys/disconnect/${agentId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearCredentials: false })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao desconectar Baileys')
+        }
+      } else {
+        const response = await fetch(`/api/whatsapp-web/disconnect/${agentId}`, {
+          method: 'POST'
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao desconectar WhatsApp Web')
+        }
+      }
+
+      setStatus(null)
+    } catch (err) {
+      console.error('Erro ao parar conexão:', err)
+      setError(err instanceof Error ? err.message : 'Erro desconhecido')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [agentId, channelType])
+
+  // Função para enviar mensagem
+  const sendMessage = useCallback(async (to: string, message: string) => {
+    if (!agentId) return
+
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      if (channelType === 'BAILEYS') {
+        const response = await fetch('/api/baileys/send-message', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId, to, message })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao enviar mensagem via Baileys')
+        }
+      } else {
+        const response = await fetch('/api/whatsapp-web/send-message', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId, to, message })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao enviar mensagem via WhatsApp Web')
+        }
+      }
+    } catch (err) {
+      console.error('Erro ao enviar mensagem:', err)
+      setError(err instanceof Error ? err.message : 'Erro desconhecido')
+      throw err
+    } finally {
+      setIsLoading(false)
+    }
+  }, [agentId, channelType])
+
+  // Função para limpar credenciais
+  const clearCredentials = useCallback(async () => {
+    if (!agentId) return
+
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      if (channelType === 'BAILEYS') {
+        const response = await fetch(`/api/baileys/disconnect/${agentId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearCredentials: true })
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao limpar credenciais Baileys')
+        }
+      } else {
+        const response = await fetch(`/api/whatsapp-web/clear-credentials/${agentId}`, {
+          method: 'POST'
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Erro ao limpar credenciais WhatsApp Web')
+        }
+      }
+
+      setStatus(null)
+    } catch (err) {
+      console.error('Erro ao limpar credenciais:', err)
+      setError(err instanceof Error ? err.message : 'Erro desconhecido')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [agentId, channelType])
+
+  // Effect para buscar status periodicamente
+  useEffect(() => {
+    if (!agentId) return
+
+    // Buscar status imediatamente
+    fetchStatus()
+
+    // Polling a cada 3 segundos
+    const interval = setInterval(fetchStatus, 3000)
+
+    return () => clearInterval(interval)
+  }, [agentId, channelType, fetchStatus])
+
+  return {
+    status,
+    isLoading,
+    error,
+    startConnection,
+    stopConnection,
+    sendMessage,
+    clearCredentials
+  }
+}

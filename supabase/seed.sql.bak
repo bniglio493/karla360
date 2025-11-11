@@ -1,0 +1,55 @@
+-- Seed data for development
+-- This file contains sample data for testing and development
+
+-- Insert sample organizations
+INSERT INTO organizations (id, name, slug, created_by, updated_by, settings) VALUES
+('550e8400-e29b-41d4-a716-446655440001', 'Imobiliária Silva', 'imobiliaria-silva', '550e8400-e29b-41d4-a716-446655440010', '550e8400-e29b-41d4-a716-446655440010', '{"theme": "blue", "features": ["whatsapp", "instagram", "email"]}'),
+('550e8400-e29b-41d4-a716-446655440002', 'Costa Imóveis', 'costa-imoveis', '550e8400-e29b-41d4-a716-446655440011', '550e8400-e29b-41d4-a716-446655440011', '{"theme": "green", "features": ["whatsapp", "instagram", "email", "messenger"]}');
+
+-- Insert sample users
+INSERT INTO users (id, email, full_name, phone, created_at) VALUES
+('550e8400-e29b-41d4-a716-446655440010', 'admin@imobiliaria-silva.com', 'Admin Silva', '+55 11 99999-9999', NOW()),
+('550e8400-e29b-41d4-a716-446655440011', 'admin@costa-imoveis.com', 'Admin Costa', '+55 11 88888-8888', NOW()),
+('550e8400-e29b-41d4-a716-446655440012', 'ana@imobiliaria-silva.com', 'Ana Silva', '+55 11 77777-7777', NOW()),
+('550e8400-e29b-41d4-a716-446655440013', 'carlos@costa-imoveis.com', 'Carlos Santos', '+55 11 66666-6666', NOW());
+
+-- Insert sample memberships
+INSERT INTO memberships (organization_id, user_id, role, created_by, updated_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', '550e8400-e29b-41d4-a716-446655440010', 'OWNER', '550e8400-e29b-41d4-a716-446655440010', '550e8400-e29b-41d4-a716-446655440010'),
+('550e8400-e29b-41d4-a716-446655440001', '550e8400-e29b-41d4-a716-446655440012', 'AGENT', '550e8400-e29b-41d4-a716-446655440010', '550e8400-e29b-41d4-a716-446655440010'),
+('550e8400-e29b-41d4-a716-446655440002', '550e8400-e29b-41d4-a716-446655440011', 'OWNER', '550e8400-e29b-41d4-a716-446655440011', '550e8400-e29b-41d4-a716-446655440011'),
+('550e8400-e29b-41d4-a716-446655440002', '550e8400-e29b-41d4-a716-446655440013', 'AGENT', '550e8400-e29b-41d4-a716-446655440011', '550e8400-e29b-41d4-a716-446655440011');
+
+-- Insert sample contacts
+INSERT INTO contacts (organization_id, name, email, phone, source, tags, created_by, updated_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', 'João Silva', 'joao@email.com', '+55 11 99999-9999', 'whatsapp', ARRAY['apartamento', '3-quartos'], '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440001', 'Maria Santos', 'maria@email.com', '+55 11 88888-8888', 'instagram', ARRAY['aluguel', '2-quartos'], '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440002', 'Carlos Costa', 'carlos@email.com', '+55 11 77777-7777', 'email', ARRAY['casa', '4-quartos'], '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013'),
+('550e8400-e29b-41d4-a716-446655440002', 'Ana Oliveira', 'ana@email.com', '+55 11 66666-6666', 'messenger', ARRAY['investimento', 'comercial'], '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013');
+
+-- Insert sample properties
+INSERT INTO properties (organization_id, title, description, type, status, price, price_type, area, bedrooms, bathrooms, address, images, features, created_by, updated_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', 'Apartamento 3 Quartos - Zona Sul', 'Apartamento moderno com 3 quartos, 2 banheiros, sala ampla e varanda.', 'APARTMENT', 'AVAILABLE', 450000, 'SALE', 85.5, 3, 2, '{"street": "Rua das Flores, 123", "neighborhood": "Vila Madalena", "city": "São Paulo", "state": "SP", "zipCode": "05434-000"}', ARRAY['https://example.com/image1.jpg', 'https://example.com/image2.jpg'], ARRAY['varanda', 'portaria 24h', 'piscina'], '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440001', 'Apartamento 2 Quartos - Centro', 'Apartamento para alugar no centro da cidade, próximo ao metrô.', 'APARTMENT', 'AVAILABLE', 2500, 'RENT', 65.0, 2, 1, '{"street": "Av. Paulista, 1000", "neighborhood": "Bela Vista", "city": "São Paulo", "state": "SP", "zipCode": "01310-100"}', ARRAY['https://example.com/image3.jpg'], ARRAY['próximo ao metrô', 'portaria'], '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440002', 'Casa 4 Quartos - Jardins', 'Casa espaçosa com 4 quartos, 3 banheiros, quintal e garagem para 2 carros.', 'HOUSE', 'AVAILABLE', 680000, 'SALE', 180.0, 4, 3, '{"street": "Rua dos Jardins, 456", "neighborhood": "Jardins", "city": "São Paulo", "state": "SP", "zipCode": "01452-000"}', ARRAY['https://example.com/image4.jpg', 'https://example.com/image5.jpg'], ARRAY['quintal', 'garagem', 'quarto de empregada'], '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013');
+
+-- Insert sample leads
+INSERT INTO leads (organization_id, contact_id, property_id, source, status, score, intent, sentiment, ai_summary, created_by, updated_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', (SELECT id FROM contacts WHERE email = 'joao@email.com'), (SELECT id FROM properties WHERE title LIKE '%3 Quartos%'), 'whatsapp', 'QUALIFIED', 85, 'BUY', 'POSITIVE', 'Cliente interessado em apartamento de 3 quartos na Zona Sul. Orçamento de R$ 450k. Pronto para visitar.', '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440001', (SELECT id FROM contacts WHERE email = 'maria@email.com'), (SELECT id FROM properties WHERE title LIKE '%2 Quartos%'), 'instagram', 'NEW', 72, 'RENT', 'NEUTRAL', 'Buscando apartamento para alugar. Preferência por 2 quartos no centro.', '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440002', (SELECT id FROM contacts WHERE email = 'carlos@email.com'), (SELECT id FROM properties WHERE title LIKE '%4 Quartos%'), 'email', 'NEGOTIATION', 95, 'BUY', 'POSITIVE', 'Cliente qualificado com alto potencial. Interessado em casa de 4 quartos. Proposta enviada.', '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013'),
+('550e8400-e29b-41d4-a716-446655440002', (SELECT id FROM contacts WHERE email = 'ana@email.com'), NULL, 'messenger', 'QUALIFIED', 88, 'INVEST', 'POSITIVE', 'Investidor experiente. Busca imóveis comerciais para investimento.', '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013');
+
+-- Insert sample messages
+INSERT INTO messages (organization_id, contact_id, channel, direction, content, external_id, thread_id, created_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', (SELECT id FROM contacts WHERE email = 'joao@email.com'), 'WHATSAPP', 'INBOUND', 'Olá, gostaria de saber mais sobre o apartamento de 3 quartos', 'msg_001', '+55 11 99999-9999', NULL),
+('550e8400-e29b-41d4-a716-446655440001', (SELECT id FROM contacts WHERE email = 'joao@email.com'), 'WHATSAPP', 'OUTBOUND', 'Olá João! O apartamento tem 85m², 3 quartos, 2 banheiros e está na Vila Madalena. Gostaria de agendar uma visita?', 'msg_002', '+55 11 99999-9999', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440001', (SELECT id FROM contacts WHERE email = 'maria@email.com'), 'INSTAGRAM', 'INBOUND', 'Qual o valor do condomínio?', 'msg_003', '+55 11 88888-8888', NULL),
+('550e8400-e29b-41d4-a716-446655440002', (SELECT id FROM contacts WHERE email = 'carlos@email.com'), 'EMAIL', 'OUTBOUND', 'Obrigado pelo contato. Vou analisar a proposta.', 'msg_004', 'carlos@email.com', '550e8400-e29b-41d4-a716-446655440013');
+
+-- Insert sample tasks
+INSERT INTO tasks (organization_id, title, description, type, status, priority, due_date, assigned_to, contact_id, lead_id, created_by, updated_by) VALUES
+('550e8400-e29b-41d4-a716-446655440001', 'Ligar para João Silva', 'Cliente interessado em apartamento de 3 quartos. Ligar para agendar visita.', 'CALL', 'PENDING', 'HIGH', NOW() + INTERVAL '2 hours', '550e8400-e29b-41d4-a716-446655440012', (SELECT id FROM contacts WHERE email = 'joao@email.com'), (SELECT id FROM leads WHERE contact_id = (SELECT id FROM contacts WHERE email = 'joao@email.com')), '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440001', 'Enviar proposta para Maria Santos', 'Cliente em negociação. Enviar proposta de aluguel.', 'EMAIL', 'PENDING', 'MEDIUM', NOW() + INTERVAL '1 day', '550e8400-e29b-41d4-a716-446655440012', (SELECT id FROM contacts WHERE email = 'maria@email.com'), (SELECT id FROM leads WHERE contact_id = (SELECT id FROM contacts WHERE email = 'maria@email.com')), '550e8400-e29b-41d4-a716-446655440012', '550e8400-e29b-41d4-a716-446655440012'),
+('550e8400-e29b-41d4-a716-446655440002', 'Agendar visita com Carlos Costa', 'Cliente VIP. Agendar visita para casa de 4 quartos.', 'MEETING', 'PENDING', 'URGENT', NOW() + INTERVAL '4 hours', '550e8400-e29b-41d4-a716-446655440013', (SELECT id FROM contacts WHERE email = 'carlos@email.com'), (SELECT id FROM leads WHERE contact_id = (SELECT id FROM contacts WHERE email = 'carlos@email.com')), '550e8400-e29b-41d4-a716-446655440013', '550e8400-e29b-41d4-a716-446655440013');
+

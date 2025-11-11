@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline - Fokus360</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+        
+        .container {
+            text-align: center;
+            max-width: 500px;
+            padding: 2rem;
+        }
+        
+        .icon {
+            width: 120px;
+            height: 120px;
+            margin: 0 auto 2rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 3rem;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+            font-weight: 700;
+        }
+        
+        p {
+            font-size: 1.2rem;
+            margin-bottom: 2rem;
+            opacity: 0.9;
+            line-height: 1.6;
+        }
+        
+        .button {
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 1rem 2rem;
+            border-radius: 50px;
+            text-decoration: none;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+        
+        .button:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+        
+        .features {
+            margin-top: 3rem;
+            text-align: left;
+        }
+        
+        .feature {
+            display: flex;
+            align-items: center;
+            margin-bottom: 1rem;
+            font-size: 1rem;
+        }
+        
+        .feature::before {
+            content: "✓";
+            margin-right: 1rem;
+            font-weight: bold;
+            color: #4ade80;
+        }
+        
+        .status {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="icon">📱</div>
+        <h1>Você está offline</h1>
+        <p>Parece que você perdeu a conexão com a internet. Não se preocupe, você ainda pode acessar algumas funcionalidades do Fokus360.</p>
+        
+        <a href="/dashboard" class="button">Tentar Novamente</a>
+        
+        <div class="features">
+            <h3 style="margin-bottom: 1rem; text-align: center;">Funcionalidades disponíveis offline:</h3>
+            <div class="feature">Visualizar leads e contatos salvos</div>
+            <div class="feature">Acessar documentos baixados</div>
+            <div class="feature">Ver propriedades em cache</div>
+            <div class="feature">Usar assistente IA básico</div>
+        </div>
+        
+        <div class="status">
+            <strong>Status:</strong> Aguardando conexão com a internet...
+        </div>
+    </div>
+
+    <script>
+        // Check for online status
+        function updateOnlineStatus() {
+            if (navigator.onLine) {
+                window.location.href = '/dashboard';
+            }
+        }
+        
+        // Listen for online event
+        window.addEventListener('online', updateOnlineStatus);
+        
+        // Check periodically
+        setInterval(updateOnlineStatus, 5000);
+        
+        // Try to reconnect
+        document.querySelector('.button').addEventListener('click', function(e) {
+            e.preventDefault();
+            updateOnlineStatus();
+        });
+    </script>
+</body>
+</html>
+

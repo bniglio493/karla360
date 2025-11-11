@@ -1,0 +1,212 @@
+import { createClient } from '@/lib/supabase/server'
+import { uploadPropertyImage } from '@/lib/storage/property-images'
+import { NextRequest, NextResponse } from 'next/server'
+
+// POST /api/properties/[id]/images - Upload múltiplo de imagens
+export async function POST(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Verificar se a propriedade existe e se o usuário é o dono
+    const { data: property, error: propertyError } = await supabase
+      .from('properties')
+      .select('user_id')
+      .eq('id', params.id)
+      .single()
+
+    if (propertyError || !property) {
+      return NextResponse.json(
+        { error: 'Propriedade não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    if (property.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Você não tem permissão para adicionar imagens a esta propriedade' },
+        { status: 403 }
+      )
+    }
+
+    // Parse do FormData
+    const formData = await request.formData()
+    const files = formData.getAll('images') as File[]
+
+    if (files.length === 0) {
+      return NextResponse.json(
+        { error: 'Nenhum arquivo enviado' },
+        { status: 400 }
+      )
+    }
+
+    // Verificar limite de 20 imagens por propriedade
+    const { count } = await supabase
+      .from('property_images')
+      .select('*', { count: 'exact', head: true })
+      .eq('property_id', params.id)
+
+    if ((count || 0) + files.length > 20) {
+      return NextResponse.json(
+        { error: `Limite de 20 imagens por propriedade. Você já tem ${count} imagens.` },
+        { status: 400 }
+      )
+    }
+
+    // Upload de todas as imagens
+    const uploadedImages = []
+    const errors = []
+
+    for (const file of files) {
+      try {
+        // Upload para Supabase Storage
+        const uploadResult = await uploadPropertyImage(params.id, file)
+
+        // Buscar ordem máxima atual
+        const { data: maxOrderData } = await supabase
+          .from('property_images')
+          .select('order_index')
+          .eq('property_id', params.id)
+          .order('order_index', { ascending: false })
+          .limit(1)
+          .single()
+
+        const nextOrder = (maxOrderData?.order_index || -1) + 1
+
+        // Verificar se já existe uma capa
+        const { count: coverCount } = await supabase
+          .from('property_images')
+          .select('*', { count: 'exact', head: true })
+          .eq('property_id', params.id)
+          .eq('is_cover', true)
+
+        // Primeira imagem é a capa se não houver nenhuma
+        const is_cover = (count || 0) === 0 && uploadedImages.length === 0 && (coverCount || 0) === 0
+
+        // Extrair dimensões e formato da imagem (simplificado)
+        const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+        const format = ext === 'jpeg' ? 'jpg' : ext
+
+        // Inserir no banco de dados
+        const { data: image, error: insertError } = await supabase
+          .from('property_images')
+          .insert({
+            property_id: params.id,
+            url: uploadResult.url,
+            storage_path: uploadResult.storage_path,
+            filename: uploadResult.filename,
+            size: uploadResult.size,
+            format,
+            is_cover,
+            order_index: nextOrder
+          })
+          .select()
+          .single()
+
+        if (insertError) {
+          console.error('Erro ao inserir imagem no banco:', insertError)
+          errors.push({ file: file.name, error: insertError.message })
+          continue
+        }
+
+        uploadedImages.push(image)
+
+      } catch (error) {
+        console.error('Erro ao processar arquivo:', error)
+        errors.push({
+          file: file.name,
+          error: error instanceof Error ? error.message : 'Erro desconhecido'
+        })
+      }
+    }
+
+    // Retornar resultado
+    if (uploadedImages.length === 0) {
+      return NextResponse.json(
+        {
+          error: 'Nenhuma imagem foi enviada com sucesso',
+          errors
+        },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({
+      images: uploadedImages,
+      uploaded: uploadedImages.length,
+      failed: errors.length,
+      errors: errors.length > 0 ? errors : undefined
+    }, { status: 201 })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// GET /api/properties/[id]/images - Listar imagens de uma propriedade
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar imagens da propriedade
+    const { data: images, error } = await supabase
+      .from('property_images')
+      .select('*')
+      .eq('property_id', params.id)
+      .order('order_index', { ascending: true })
+
+    if (error) {
+      console.error('Erro ao buscar imagens:', error)
+      return NextResponse.json(
+        { error: 'Erro ao buscar imagens' },
+        { status: 500 }
+      )
+    }
+
+    // Ordenar: cover first, depois por order_index
+    const sortedImages = images.sort((a, b) => {
+      if (a.is_cover) return -1
+      if (b.is_cover) return 1
+      return a.order_index - b.order_index
+    })
+
+    return NextResponse.json({ images: sortedImages })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+

@@ -1,0 +1,50 @@
+═══════════════════════════════════════════════════════════
+    🚀 FOKUS360 - GUIA RÁPIDO DE INICIALIZAÇÃO DIÁRIA
+═══════════════════════════════════════════════════════════
+
+📌 PARA INICIAR O SISTEMA TODO DIA:
+
+  1. Abra o Terminal
+  
+  2. Digite:
+     cd /Users/brunoniglio/fokus360
+     
+  3. Digite:
+     ./INICIAR_DIARIO.sh
+     
+  4. Aguarde 10 segundos
+  
+  5. Abra: http://localhost:3000/auth/signin
+
+
+💡 COMANDOS ÚTEIS:
+
+  • Iniciar:    ./INICIAR_DIARIO.sh
+  • Verificar:  ./verificar-sistema.sh
+  • Parar:      ./parar-sistema.sh
+
+
+📖 GUIA COMPLETO:
+
+  Abra o arquivo: COMO_USAR_TODO_DIA.md
+  
+  Ele tem TUDO explicado com exemplos e soluções
+  para problemas comuns!
+
+
+👤 LOGIN DE TESTE:
+
+  Email: corretor@teste.com
+  Senha: senha123
+
+
+🆘 SE TIVER PROBLEMA:
+
+  1. Leia: COMO_USAR_TODO_DIA.md
+  2. Seção: "PROBLEMAS COMUNS E SOLUÇÕES"
+
+
+═══════════════════════════════════════════════════════════
+    ✅ É SÓ ISSO! SUPER SIMPLES!
+═══════════════════════════════════════════════════════════
+

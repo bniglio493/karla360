@@ -1,0 +1,114 @@
+-- =============================================
+-- SPRINT 3 - MÓDULO DE PROPRIEDADES
+-- Migration 3: Tabela de visualizações (Analytics)
+-- Data: 24/10/2024
+-- =============================================
+
+-- Criar tabela de visualizações
+CREATE TABLE IF NOT EXISTS property_views (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  property_id UUID NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL, -- Pode ser anônimo (NULL)
+  
+  -- Informações da Visualização
+  ip_address VARCHAR(50),
+  user_agent TEXT,
+  referrer TEXT,
+  
+  -- Geolocalização (opcional)
+  country VARCHAR(100),
+  city VARCHAR(100),
+  
+  -- Device info
+  device_type VARCHAR(50), -- 'desktop', 'mobile', 'tablet'
+  browser VARCHAR(100),
+  os VARCHAR(100),
+  
+  -- Timestamps
+  viewed_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- =============================================
+-- ÍNDICES PARA ANALYTICS
+-- =============================================
+
+CREATE INDEX idx_property_views_property ON property_views(property_id);
+CREATE INDEX idx_property_views_user ON property_views(user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_property_views_date ON property_views(viewed_at);
+CREATE INDEX idx_property_views_property_date ON property_views(property_id, viewed_at);
+CREATE INDEX idx_property_views_ip ON property_views(ip_address);
+
+-- =============================================
+-- FUNÇÃO PARA INCREMENTAR CONTADOR NA PROPERTY
+-- =============================================
+
+CREATE OR REPLACE FUNCTION increment_property_views_count()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Incrementar contador de views na propriedade
+  UPDATE properties
+  SET views_count = views_count + 1
+  WHERE id = NEW.property_id;
+  
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_increment_views
+  AFTER INSERT ON property_views
+  FOR EACH ROW
+  EXECUTE FUNCTION increment_property_views_count();
+
+-- =============================================
+-- FUNÇÃO PARA LIMPAR VIEWS ANTIGAS (GDPR)
+-- =============================================
+
+CREATE OR REPLACE FUNCTION cleanup_old_property_views()
+RETURNS void AS $$
+BEGIN
+  -- Deletar views com mais de 90 dias (GDPR compliance)
+  DELETE FROM property_views
+  WHERE viewed_at < NOW() - INTERVAL '90 days';
+END;
+$$ LANGUAGE plpgsql;
+
+-- =============================================
+-- VIEW MATERIALIZADA PARA ANALYTICS RÁPIDOS
+-- =============================================
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS property_views_summary AS
+SELECT 
+  property_id,
+  COUNT(*) as total_views,
+  COUNT(DISTINCT user_id) as unique_users,
+  COUNT(DISTINCT ip_address) as unique_ips,
+  COUNT(*) FILTER (WHERE device_type = 'mobile') as mobile_views,
+  COUNT(*) FILTER (WHERE device_type = 'desktop') as desktop_views,
+  DATE(viewed_at) as view_date
+FROM property_views
+GROUP BY property_id, DATE(viewed_at);
+
+-- Índice na view materializada
+CREATE INDEX idx_property_views_summary_property ON property_views_summary(property_id);
+CREATE INDEX idx_property_views_summary_date ON property_views_summary(view_date);
+
+-- =============================================
+-- FUNÇÃO PARA REFRESH DA VIEW MATERIALIZADA
+-- =============================================
+
+CREATE OR REPLACE FUNCTION refresh_property_views_summary()
+RETURNS void AS $$
+BEGIN
+  REFRESH MATERIALIZED VIEW CONCURRENTLY property_views_summary;
+END;
+$$ LANGUAGE plpgsql;
+
+-- =============================================
+-- COMENTÁRIOS
+-- =============================================
+
+COMMENT ON TABLE property_views IS 'Registro de visualizações de propriedades para analytics';
+COMMENT ON COLUMN property_views.user_id IS 'NULL para usuários anônimos';
+COMMENT ON COLUMN property_views.ip_address IS 'IP anonimizado para GDPR compliance';
+COMMENT ON MATERIALIZED VIEW property_views_summary IS 'Summary diário de views (atualizar 1x/dia)';
+

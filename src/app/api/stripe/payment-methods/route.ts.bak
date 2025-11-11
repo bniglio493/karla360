@@ -1,0 +1,101 @@
+import { NextRequest, NextResponse } from 'next/server'
+
+// GET /api/stripe/payment-methods - Listar métodos de pagamento
+export async function GET(request: NextRequest) {
+  try {
+    console.log('✅ [Stripe Payment Methods] Teste sem Stripe')
+    
+    // Dados mock para teste
+    const mockPaymentMethods = [
+      {
+        id: 'pm_test_123',
+        type: 'card',
+        card: {
+          brand: 'visa',
+          last4: '4242',
+          exp_month: 12,
+          exp_year: 2025,
+          funding: 'credit'
+        },
+        is_default: true,
+        created: Math.floor(Date.now() / 1000)
+      }
+    ]
+    
+    return NextResponse.json({
+      success: true,
+      payment_methods: mockPaymentMethods,
+      message: 'Métodos de pagamento carregados com sucesso (modo teste)'
+    })
+    
+  } catch (error) {
+    console.error('❌ [Stripe Payment Methods] Erro:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// POST /api/stripe/payment-methods - Adicionar método de pagamento
+export async function POST(request: NextRequest) {
+  try {
+    console.log('✅ [Stripe Payment Methods POST] Integração real com Stripe')
+    
+    const body = await request.json()
+    const { card_number, exp_month, exp_year, cvc, name } = body
+
+    if (!card_number || !exp_month || !exp_year || !cvc || !name) {
+      return NextResponse.json({ 
+        error: 'Todos os campos são obrigatórios' 
+      }, { status: 400 })
+    }
+
+    // Buscar customer_id do usuário (em produção, buscar do usuário autenticado)
+    const customerId = 'cus_dev_123'
+
+    // Criar método de pagamento no Stripe
+    const paymentMethod = await stripe.paymentMethods.create({
+      type: 'card',
+      card: {
+        number: card_number,
+        exp_month: parseInt(exp_month),
+        exp_year: parseInt(exp_year),
+        cvc: cvc,
+      },
+      billing_details: {
+        name: name,
+      },
+    })
+
+    // Anexar ao customer
+    await stripe.paymentMethods.attach(paymentMethod.id, {
+      customer: customerId,
+    })
+
+    return NextResponse.json({
+      success: true,
+      payment_method: {
+        id: paymentMethod.id,
+        type: paymentMethod.type,
+        card: {
+          brand: paymentMethod.card?.brand,
+          last4: paymentMethod.card?.last4,
+          exp_month: paymentMethod.card?.exp_month,
+          exp_year: paymentMethod.card?.exp_year,
+          funding: paymentMethod.card?.funding
+        },
+        is_default: false,
+        created: paymentMethod.created
+      },
+      message: 'Método de pagamento adicionado com sucesso'
+    })
+    
+  } catch (error) {
+    console.error('❌ [Stripe Payment Methods POST] Erro:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}

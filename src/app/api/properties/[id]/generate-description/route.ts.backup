@@ -1,0 +1,106 @@
+import { createClient } from '@/lib/supabase/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { PropertyDescriptionAI } from '@/lib/ai/property-description'
+
+// POST /api/properties/[id]/generate-description - Gerar descrição automática
+export async function POST(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Parse do body
+    const body = await request.json()
+    const { 
+      type = 'full', // 'full', 'seo', 'portal'
+      portal = null,
+      language = 'pt-BR'
+    } = body
+
+    // Buscar propriedade
+    const { data: property, error: propertyError } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('id', params.id)
+      .single()
+
+    if (propertyError || !property) {
+      return NextResponse.json(
+        { error: 'Propriedade não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Instanciar AI de descrição
+    const descriptionAI = new PropertyDescriptionAI()
+
+    let generatedDescription
+
+    // Gerar descrição baseada no tipo
+    switch (type) {
+      case 'seo':
+        generatedDescription = await descriptionAI.generateSEODescription(property)
+        break
+      case 'portal':
+        if (!portal) {
+          return NextResponse.json(
+            { error: 'Portal é obrigatório para tipo portal' },
+            { status: 400 }
+          )
+        }
+        generatedDescription = await descriptionAI.generatePortalDescription(property, portal)
+        break
+      case 'full':
+      default:
+        generatedDescription = await descriptionAI.generateDescription(property)
+        break
+    }
+
+    // Atualizar propriedade com a descrição gerada
+    const { data: updatedProperty, error: updateError } = await supabase
+      .from('properties')
+      .update({
+        ai_description: typeof generatedDescription === 'string' 
+          ? generatedDescription 
+          : generatedDescription.description,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', params.id)
+      .select()
+      .single()
+
+    if (updateError) {
+      console.error('Erro ao atualizar propriedade:', updateError)
+      return NextResponse.json(
+        { error: 'Erro ao salvar descrição' },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({
+      property: updatedProperty,
+      generated_description: generatedDescription,
+      type,
+      portal,
+      language
+    })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}

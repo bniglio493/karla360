@@ -1,0 +1,61 @@
+# Cursor Rules for Fokus360 Project
+
+## Project Overview
+This is a Next.js CRM application with Supabase backend, featuring:
+- Lead management and tracking
+- WhatsApp integration
+- AI agents and coaching
+- Subscription management with Stripe
+- Real-time analytics
+
+## Technology Stack
+- **Frontend**: Next.js 14, React, TypeScript, Tailwind CSS
+- **Backend**: Supabase (PostgreSQL, Auth, Real-time)
+- **Payments**: Stripe
+- **AI**: OpenAI, Anthropic, Google AI
+- **Integrations**: WhatsApp Cloud API, Zapier
+
+## Code Style Guidelines
+- Use TypeScript for all new files
+- Follow Next.js 14 App Router patterns
+- Use Tailwind CSS for styling
+- Implement proper error handling
+- Use Supabase client for database operations
+- Follow React best practices (hooks, proper state management)
+
+## Database Schema
+- Main tables: organizations, users, contacts, leads, subscriptions
+- RLS (Row Level Security) is implemented
+- Use proper foreign key relationships
+- Follow Supabase naming conventions
+
+## Environment Variables
+Required environment variables are defined in env.example
+Key Supabase variables:
+- NEXT_PUBLIC_SUPABASE_URL
+- NEXT_PUBLIC_SUPABASE_ANON_KEY
+- SUPABASE_SERVICE_ROLE_KEY
+
+## MCP Integration
+This project uses MCP (Model Context Protocol) for enhanced AI capabilities:
+- MCP Supabase for database operations
+- MCP Browser Tools for testing and debugging
+- MCP 21st.dev for UI components
+
+## File Structure
+- `/src/app` - Next.js app router pages
+- `/src/components` - Reusable React components
+- `/src/lib` - Utility functions and configurations
+- `/src/hooks` - Custom React hooks
+- `/src/types` - TypeScript type definitions
+- `/supabase` - Database migrations and configuration
+
+## Development Guidelines
+- Always test database operations
+- Use proper TypeScript types
+- Implement loading states and error handling
+- Follow responsive design principles
+- Ensure accessibility compliance
+
+
+

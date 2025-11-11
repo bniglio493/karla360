@@ -1,0 +1,136 @@
+-- =============================================
+-- SPRINT 3 - MÓDULO DE PROPRIEDADES
+-- Migration 1: Tabela principal de propriedades
+-- Data: 24/10/2024
+-- =============================================
+
+-- Criar tabela de propriedades
+CREATE TABLE IF NOT EXISTS properties (
+  -- Identificação
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- Corretor responsável
+  
+  -- Informações Básicas
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  type VARCHAR(50) NOT NULL CHECK (type IN ('apartment', 'house', 'studio', 'penthouse', 'commercial', 'land', 'farm', 'warehouse', 'office')),
+  purpose VARCHAR(50) NOT NULL CHECK (purpose IN ('sale', 'rent', 'both')),
+  status VARCHAR(50) DEFAULT 'available' CHECK (status IN ('available', 'reserved', 'sold', 'rented', 'inactive')),
+  
+  -- Localização
+  street VARCHAR(255),
+  number VARCHAR(50),
+  complement VARCHAR(100),
+  neighborhood VARCHAR(100),
+  city VARCHAR(100) NOT NULL,
+  state VARCHAR(100) NOT NULL, -- Aceita estados BR e distritos PT
+  zip_code VARCHAR(20),
+  country VARCHAR(100) DEFAULT 'Brasil',
+  latitude DECIMAL(10, 8),
+  longitude DECIMAL(11, 8),
+  
+  -- Características
+  bedrooms INTEGER DEFAULT 0 CHECK (bedrooms >= 0),
+  bathrooms INTEGER DEFAULT 0 CHECK (bathrooms >= 0),
+  suites INTEGER DEFAULT 0 CHECK (suites >= 0),
+  parking_spaces INTEGER DEFAULT 0 CHECK (parking_spaces >= 0),
+  total_area DECIMAL(10, 2) CHECK (total_area > 0), -- m²
+  built_area DECIMAL(10, 2) CHECK (built_area > 0), -- m²
+  
+  -- Valores (suporta EUR e BRL)
+  currency VARCHAR(3) DEFAULT 'EUR' CHECK (currency IN ('EUR', 'BRL', 'USD')),
+  sale_price DECIMAL(15, 2) CHECK (sale_price >= 0),
+  rent_price DECIMAL(15, 2) CHECK (rent_price >= 0),
+  condo_fee DECIMAL(10, 2) CHECK (condo_fee >= 0),
+  iptu DECIMAL(10, 2) CHECK (iptu >= 0), -- IPTU (BR) ou IMI (PT) anual
+  
+  -- Features (JSON)
+  features JSONB DEFAULT '[]'::jsonb, -- ['piscina', 'churrasqueira', 'academia', ...]
+  
+  -- Metadata
+  views_count INTEGER DEFAULT 0 CHECK (views_count >= 0),
+  favorites_count INTEGER DEFAULT 0 CHECK (favorites_count >= 0),
+  ai_description TEXT, -- Descrição gerada por IA
+  portal_integrations JSONB DEFAULT '{}'::jsonb, -- {idealista: {id: '...', url: '...'}, zap: {...}}
+  
+  -- Timestamps
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  
+  -- Constraints
+  CONSTRAINT price_check CHECK (
+    (purpose = 'sale' AND sale_price > 0) OR
+    (purpose = 'rent' AND rent_price > 0) OR
+    (purpose = 'both' AND (sale_price > 0 OR rent_price > 0))
+  )
+);
+
+-- =============================================
+-- ÍNDICES PARA PERFORMANCE
+-- =============================================
+
+-- Índices básicos
+CREATE INDEX idx_properties_organization ON properties(organization_id);
+CREATE INDEX idx_properties_user ON properties(user_id);
+CREATE INDEX idx_properties_status ON properties(status);
+CREATE INDEX idx_properties_type ON properties(type);
+CREATE INDEX idx_properties_purpose ON properties(purpose);
+CREATE INDEX idx_properties_country ON properties(country);
+
+-- Índices para filtros geográficos
+CREATE INDEX idx_properties_city_state ON properties(city, state);
+CREATE INDEX idx_properties_location ON properties(latitude, longitude) WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+
+-- Índices para filtros de preço
+CREATE INDEX idx_properties_price_sale ON properties(sale_price) WHERE sale_price IS NOT NULL;
+CREATE INDEX idx_properties_price_rent ON properties(rent_price) WHERE rent_price IS NOT NULL;
+
+-- Índices para características
+CREATE INDEX idx_properties_bedrooms ON properties(bedrooms);
+CREATE INDEX idx_properties_area ON properties(total_area);
+
+-- Índice para busca full-text (suporta português PT e BR)
+CREATE INDEX idx_properties_search ON properties USING gin(
+  to_tsvector('portuguese', 
+    coalesce(title, '') || ' ' || 
+    coalesce(description, '') || ' ' || 
+    coalesce(neighborhood, '') || ' ' || 
+    coalesce(city, '') || ' ' ||
+    coalesce(street, '')
+  )
+);
+
+-- Índice para JSON (features)
+CREATE INDEX idx_properties_features ON properties USING gin(features);
+
+-- =============================================
+-- FUNÇÃO PARA AUTO-UPDATE DO updated_at
+-- =============================================
+
+CREATE OR REPLACE FUNCTION update_properties_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_properties_updated_at
+  BEFORE UPDATE ON properties
+  FOR EACH ROW
+  EXECUTE FUNCTION update_properties_updated_at();
+
+-- =============================================
+-- COMENTÁRIOS NA TABELA
+-- =============================================
+
+COMMENT ON TABLE properties IS 'Tabela principal de propriedades imobiliárias (Brasil + Portugal)';
+COMMENT ON COLUMN properties.type IS 'Tipo: apartment, house, studio, penthouse, commercial, land, farm, warehouse, office';
+COMMENT ON COLUMN properties.purpose IS 'Finalidade: sale, rent, both';
+COMMENT ON COLUMN properties.status IS 'Status: available, reserved, sold, rented, inactive';
+COMMENT ON COLUMN properties.currency IS 'Moeda: EUR (Portugal), BRL (Brasil), USD';
+COMMENT ON COLUMN properties.features IS 'Array JSON de características: ["piscina", "academia", ...]';
+COMMENT ON COLUMN properties.portal_integrations IS 'JSON com integrações: {idealista: {id, url}, zap: {id, url}}';
+COMMENT ON COLUMN properties.ai_description IS 'Descrição gerada automaticamente por IA';
+

@@ -1,0 +1,245 @@
+-- =============================================
+-- SPRINT 3 - MÓDULO DE PROPRIEDADES
+-- Migration 5: Row Level Security (RLS)
+-- Data: 24/10/2024
+-- =============================================
+
+-- =============================================
+-- HABILITAR RLS EM TODAS AS TABELAS
+-- =============================================
+
+ALTER TABLE properties ENABLE ROW LEVEL SECURITY;
+ALTER TABLE property_images ENABLE ROW LEVEL SECURITY;
+ALTER TABLE property_views ENABLE ROW LEVEL SECURITY;
+ALTER TABLE property_lead_matches ENABLE ROW LEVEL SECURITY;
+
+-- =============================================
+-- POLICIES: PROPERTIES
+-- =============================================
+
+-- SELECT: Usuários podem ver propriedades da sua organização
+CREATE POLICY "properties_select_policy"
+  ON properties FOR SELECT
+  USING (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    )
+  );
+
+-- INSERT: Usuários podem criar propriedades na sua organização
+CREATE POLICY "properties_insert_policy"
+  ON properties FOR INSERT
+  WITH CHECK (
+    organization_id IN (
+      SELECT organization_id FROM users WHERE id = auth.uid()
+    ) AND
+    user_id = auth.uid()
+  );
+
+-- UPDATE: Corretores podem editar apenas suas próprias propriedades
+-- Admins podem editar qualquer propriedade da organização
+CREATE POLICY "properties_update_policy"
+  ON properties FOR UPDATE
+  USING (
+    user_id = auth.uid() OR
+    EXISTS (
+      SELECT 1 FROM users 
+      WHERE id = auth.uid() 
+        AND organization_id = properties.organization_id
+        AND role IN ('admin', 'broker', 'leadership')
+    )
+  );
+
+-- DELETE: Apenas o corretor dono ou admin pode deletar
+CREATE POLICY "properties_delete_policy"
+  ON properties FOR DELETE
+  USING (
+    user_id = auth.uid() OR
+    EXISTS (
+      SELECT 1 FROM users 
+      WHERE id = auth.uid() 
+        AND organization_id = properties.organization_id
+        AND role IN ('admin', 'broker')
+    )
+  );
+
+-- =============================================
+-- POLICIES: PROPERTY_IMAGES
+-- =============================================
+
+-- SELECT: Ver imagens de propriedades acessíveis
+CREATE POLICY "property_images_select_policy"
+  ON property_images FOR SELECT
+  USING (
+    property_id IN (
+      SELECT id FROM properties 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- INSERT: Adicionar imagens apenas às próprias propriedades
+CREATE POLICY "property_images_insert_policy"
+  ON property_images FOR INSERT
+  WITH CHECK (
+    property_id IN (
+      SELECT id FROM properties WHERE user_id = auth.uid()
+    )
+  );
+
+-- UPDATE: Editar imagens apenas das próprias propriedades
+CREATE POLICY "property_images_update_policy"
+  ON property_images FOR UPDATE
+  USING (
+    property_id IN (
+      SELECT id FROM properties WHERE user_id = auth.uid()
+    )
+  );
+
+-- DELETE: Deletar imagens apenas das próprias propriedades
+CREATE POLICY "property_images_delete_policy"
+  ON property_images FOR DELETE
+  USING (
+    property_id IN (
+      SELECT id FROM properties WHERE user_id = auth.uid()
+    )
+  );
+
+-- =============================================
+-- POLICIES: PROPERTY_VIEWS
+-- =============================================
+
+-- SELECT: Ver analytics de propriedades da organização
+CREATE POLICY "property_views_select_policy"
+  ON property_views FOR SELECT
+  USING (
+    property_id IN (
+      SELECT id FROM properties 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- INSERT: Qualquer um pode registrar uma visualização (até anônimos)
+-- Mas vamos permitir apenas para propriedades ativas
+CREATE POLICY "property_views_insert_policy"
+  ON property_views FOR INSERT
+  WITH CHECK (
+    property_id IN (
+      SELECT id FROM properties WHERE status != 'inactive'
+    )
+  );
+
+-- UPDATE/DELETE: Apenas admins podem modificar/deletar views
+CREATE POLICY "property_views_update_policy"
+  ON property_views FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM users 
+      WHERE id = auth.uid() AND role IN ('admin', 'broker')
+    )
+  );
+
+CREATE POLICY "property_views_delete_policy"
+  ON property_views FOR DELETE
+  USING (
+    EXISTS (
+      SELECT 1 FROM users 
+      WHERE id = auth.uid() AND role IN ('admin', 'broker')
+    )
+  );
+
+-- =============================================
+-- POLICIES: PROPERTY_LEAD_MATCHES
+-- =============================================
+
+-- SELECT: Ver matches de propriedades/leads da organização
+CREATE POLICY "property_lead_matches_select_policy"
+  ON property_lead_matches FOR SELECT
+  USING (
+    property_id IN (
+      SELECT id FROM properties 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    ) OR
+    lead_id IN (
+      SELECT id FROM leads 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- INSERT: Sistema pode criar matches automaticamente
+-- Usuários podem criar matches manuais para suas propriedades/leads
+CREATE POLICY "property_lead_matches_insert_policy"
+  ON property_lead_matches FOR INSERT
+  WITH CHECK (
+    property_id IN (
+      SELECT id FROM properties 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    ) AND
+    lead_id IN (
+      SELECT id FROM leads 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- UPDATE: Atualizar status de matches da organização
+CREATE POLICY "property_lead_matches_update_policy"
+  ON property_lead_matches FOR UPDATE
+  USING (
+    property_id IN (
+      SELECT id FROM properties 
+      WHERE organization_id IN (
+        SELECT organization_id FROM users WHERE id = auth.uid()
+      )
+    )
+  );
+
+-- DELETE: Apenas admins podem deletar matches
+CREATE POLICY "property_lead_matches_delete_policy"
+  ON property_lead_matches FOR DELETE
+  USING (
+    EXISTS (
+      SELECT 1 FROM users 
+      WHERE id = auth.uid() AND role IN ('admin', 'broker')
+    )
+  );
+
+-- =============================================
+-- POLICIES PARA SERVICE ROLE (BYPASS RLS)
+-- =============================================
+
+-- Service role pode fazer tudo (para jobs de IA, cleanup, etc.)
+-- Isso é automático, service_role tem permissão de BYPASS RLS
+
+-- =============================================
+-- COMENTÁRIOS
+-- =============================================
+
+COMMENT ON POLICY "properties_select_policy" ON properties IS 
+  'Usuários veem propriedades da sua organização';
+
+COMMENT ON POLICY "properties_insert_policy" ON properties IS 
+  'Usuários criam propriedades na sua organização como responsáveis';
+
+COMMENT ON POLICY "properties_update_policy" ON properties IS 
+  'Corretores editam suas propriedades, admins editam todas da org';
+
+COMMENT ON POLICY "property_images_insert_policy" ON property_images IS 
+  'Usuários adicionam imagens apenas às suas propriedades';
+
+COMMENT ON POLICY "property_views_insert_policy" ON property_views IS 
+  'Qualquer um pode registrar view (inclusive anônimos)';
+
+COMMENT ON POLICY "property_lead_matches_select_policy" ON property_lead_matches IS 
+  'Ver matches de properties/leads da organização';
+

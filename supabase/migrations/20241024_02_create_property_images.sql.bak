@@ -1,0 +1,103 @@
+-- =============================================
+-- SPRINT 3 - MÓDULO DE PROPRIEDADES
+-- Migration 2: Tabela de imagens de propriedades
+-- Data: 24/10/2024
+-- =============================================
+
+-- Criar tabela de imagens
+CREATE TABLE IF NOT EXISTS property_images (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  property_id UUID NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  
+  -- Imagem
+  url TEXT NOT NULL, -- URL pública do Supabase Storage
+  storage_path TEXT NOT NULL, -- Caminho completo no bucket
+  filename VARCHAR(255) NOT NULL,
+  
+  -- Metadata da imagem
+  size INTEGER CHECK (size > 0), -- Tamanho em bytes
+  width INTEGER CHECK (width > 0),
+  height INTEGER CHECK (height > 0),
+  format VARCHAR(10) CHECK (format IN ('jpg', 'jpeg', 'png', 'webp', 'heic')),
+  
+  -- Organização
+  is_cover BOOLEAN DEFAULT false, -- Foto de capa/destaque
+  order_index INTEGER DEFAULT 0 CHECK (order_index >= 0), -- Ordem de exibição
+  
+  -- Timestamps
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  
+  -- Constraint: apenas uma foto de capa por propriedade
+  CONSTRAINT unique_cover_per_property UNIQUE NULLS NOT DISTINCT (property_id, is_cover) 
+    DEFERRABLE INITIALLY DEFERRED
+);
+
+-- =============================================
+-- ÍNDICES PARA PERFORMANCE
+-- =============================================
+
+CREATE INDEX idx_property_images_property ON property_images(property_id);
+CREATE INDEX idx_property_images_order ON property_images(property_id, order_index);
+CREATE INDEX idx_property_images_cover ON property_images(property_id, is_cover) WHERE is_cover = true;
+
+-- =============================================
+-- FUNÇÃO PARA GARANTIR APENAS 1 COVER POR PROPERTY
+-- =============================================
+
+CREATE OR REPLACE FUNCTION ensure_single_cover_image()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Se está marcando como cover
+  IF NEW.is_cover = true THEN
+    -- Desmarcar todas as outras covers da mesma propriedade
+    UPDATE property_images 
+    SET is_cover = false 
+    WHERE property_id = NEW.property_id 
+      AND id != NEW.id 
+      AND is_cover = true;
+  END IF;
+  
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_ensure_single_cover
+  BEFORE INSERT OR UPDATE ON property_images
+  FOR EACH ROW
+  EXECUTE FUNCTION ensure_single_cover_image();
+
+-- =============================================
+-- FUNÇÃO PARA AUTO-REORDENAR IMAGENS
+-- =============================================
+
+CREATE OR REPLACE FUNCTION auto_order_property_images()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Se não foi fornecido order_index, colocar no final
+  IF NEW.order_index IS NULL OR NEW.order_index = 0 THEN
+    NEW.order_index := (
+      SELECT COALESCE(MAX(order_index), 0) + 1
+      FROM property_images
+      WHERE property_id = NEW.property_id
+    );
+  END IF;
+  
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_auto_order_images
+  BEFORE INSERT ON property_images
+  FOR EACH ROW
+  EXECUTE FUNCTION auto_order_property_images();
+
+-- =============================================
+-- COMENTÁRIOS NA TABELA
+-- =============================================
+
+COMMENT ON TABLE property_images IS 'Imagens/fotos das propriedades (até 20 por propriedade)';
+COMMENT ON COLUMN property_images.url IS 'URL pública para exibição';
+COMMENT ON COLUMN property_images.storage_path IS 'Caminho no Supabase Storage: {org_id}/{property_id}/{filename}';
+COMMENT ON COLUMN property_images.is_cover IS 'Foto de destaque/capa (apenas 1 por propriedade)';
+COMMENT ON COLUMN property_images.order_index IS 'Ordem de exibição (0-19)';
+

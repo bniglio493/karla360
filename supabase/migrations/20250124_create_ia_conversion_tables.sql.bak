@@ -1,0 +1,262 @@
+-- Migration: Create IA Conversion Tables
+-- Description: Tables for Showcase (LP) and Meta Ads modules
+-- Created: 2025-01-24
+
+-- Table: showcases (Landing Pages)
+CREATE TABLE IF NOT EXISTS showcases (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    property_id UUID REFERENCES properties(id) ON DELETE CASCADE,
+    created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    
+    -- Basic Info
+    title VARCHAR(255) NOT NULL,
+    slug VARCHAR(255) NOT NULL UNIQUE,
+    description TEXT,
+    
+    -- Template and Content
+    template_type VARCHAR(50) NOT NULL DEFAULT 'modern', -- modern, luxury, minimalist
+    content JSONB NOT NULL DEFAULT '{}', -- Generated content from AI
+    custom_content JSONB DEFAULT '{}', -- User customizations
+    
+    -- SEO and Tracking
+    meta_title VARCHAR(255),
+    meta_description TEXT,
+    meta_pixel_id VARCHAR(255), -- Facebook Pixel ID
+    google_tracking_id VARCHAR(255), -- Google Analytics ID
+    google_tag_manager_id VARCHAR(255), -- GTM ID
+    
+    -- Status and Settings
+    is_active BOOLEAN DEFAULT true,
+    is_public BOOLEAN DEFAULT true,
+    view_count INTEGER DEFAULT 0,
+    
+    -- Timestamps
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    published_at TIMESTAMP WITH TIME ZONE
+);
+
+-- Table: integrations (Meta Ads Integration)
+CREATE TABLE IF NOT EXISTS integrations (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    
+    -- Integration Type
+    integration_type VARCHAR(50) NOT NULL, -- 'meta_ads', 'google_ads', 'linkedin_ads'
+    
+    -- Meta Ads Specific Fields
+    meta_access_token TEXT, -- Long-lived access token
+    meta_ad_account_id VARCHAR(255), -- Meta Ad Account ID
+    meta_page_id VARCHAR(255), -- Meta Page ID
+    meta_app_id VARCHAR(255), -- Meta App ID
+    meta_app_secret TEXT, -- Meta App Secret (encrypted)
+    
+    -- Google Ads Specific Fields (for future)
+    google_ads_customer_id VARCHAR(255),
+    google_ads_developer_token TEXT,
+    
+    -- Status and Settings
+    is_active BOOLEAN DEFAULT true,
+    expires_at TIMESTAMP WITH TIME ZONE,
+    last_sync_at TIMESTAMP WITH TIME ZONE,
+    
+    -- Timestamps
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Table: ad_campaigns (Meta Ads Campaigns)
+CREATE TABLE IF NOT EXISTS ad_campaigns (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    integration_id UUID NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+    property_id UUID REFERENCES properties(id) ON DELETE CASCADE,
+    created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    
+    -- Campaign Info
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    
+    -- Meta Ads IDs
+    meta_campaign_id VARCHAR(255), -- Meta Campaign ID
+    meta_adset_id VARCHAR(255), -- Meta Ad Set ID
+    meta_ad_id VARCHAR(255), -- Meta Ad ID
+    
+    -- Campaign Settings
+    budget_daily DECIMAL(10,2), -- Daily budget in USD
+    budget_total DECIMAL(10,2), -- Total budget in USD
+    currency VARCHAR(3) DEFAULT 'USD',
+    status VARCHAR(50) DEFAULT 'draft', -- draft, active, paused, completed, archived
+    
+    -- Targeting
+    target_audience JSONB DEFAULT '{}', -- Audience targeting settings
+    target_locations JSONB DEFAULT '{}', -- Geographic targeting
+    target_interests JSONB DEFAULT '{}', -- Interest targeting
+    
+    -- Creative Content
+    ad_creative JSONB DEFAULT '{}', -- Generated ad creative
+    ad_copy TEXT, -- Generated ad copy
+    ad_headline VARCHAR(255), -- Ad headline
+    ad_description TEXT, -- Ad description
+    ad_image_url VARCHAR(500), -- Ad image URL
+    ad_video_url VARCHAR(500), -- Ad video URL
+    
+    -- Performance Metrics
+    impressions INTEGER DEFAULT 0,
+    clicks INTEGER DEFAULT 0,
+    conversions INTEGER DEFAULT 0,
+    spend DECIMAL(10,2) DEFAULT 0,
+    ctr DECIMAL(5,2) DEFAULT 0, -- Click-through rate
+    cpc DECIMAL(10,2) DEFAULT 0, -- Cost per click
+    cpm DECIMAL(10,2) DEFAULT 0, -- Cost per mille
+    roas DECIMAL(5,2) DEFAULT 0, -- Return on ad spend
+    
+    -- Timestamps
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    started_at TIMESTAMP WITH TIME ZONE,
+    ended_at TIMESTAMP WITH TIME ZONE
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_showcases_organization_id ON showcases(organization_id);
+CREATE INDEX IF NOT EXISTS idx_showcases_property_id ON showcases(property_id);
+CREATE INDEX IF NOT EXISTS idx_showcases_slug ON showcases(slug);
+CREATE INDEX IF NOT EXISTS idx_showcases_is_active ON showcases(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_integrations_organization_id ON integrations(organization_id);
+CREATE INDEX IF NOT EXISTS idx_integrations_type ON integrations(integration_type);
+CREATE INDEX IF NOT EXISTS idx_integrations_is_active ON integrations(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_ad_campaigns_organization_id ON ad_campaigns(organization_id);
+CREATE INDEX IF NOT EXISTS idx_ad_campaigns_integration_id ON ad_campaigns(integration_id);
+CREATE INDEX IF NOT EXISTS idx_ad_campaigns_property_id ON ad_campaigns(property_id);
+CREATE INDEX IF NOT EXISTS idx_ad_campaigns_status ON ad_campaigns(status);
+
+-- RLS Policies
+ALTER TABLE showcases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE integrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ad_campaigns ENABLE ROW LEVEL SECURITY;
+
+-- Showcases RLS Policies
+CREATE POLICY "Users can view showcases from their organization" ON showcases
+    FOR SELECT USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can create showcases in their organization" ON showcases
+    FOR INSERT WITH CHECK (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can update showcases from their organization" ON showcases
+    FOR UPDATE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can delete showcases from their organization" ON showcases
+    FOR DELETE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+-- Public access for published showcases
+CREATE POLICY "Public can view published showcases" ON showcases
+    FOR SELECT USING (is_public = true AND is_active = true);
+
+-- Integrations RLS Policies
+CREATE POLICY "Users can view integrations from their organization" ON integrations
+    FOR SELECT USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can create integrations in their organization" ON integrations
+    FOR INSERT WITH CHECK (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can update integrations from their organization" ON integrations
+    FOR UPDATE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can delete integrations from their organization" ON integrations
+    FOR DELETE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+-- Ad Campaigns RLS Policies
+CREATE POLICY "Users can view ad campaigns from their organization" ON ad_campaigns
+    FOR SELECT USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can create ad campaigns in their organization" ON ad_campaigns
+    FOR INSERT WITH CHECK (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can update ad campaigns from their organization" ON ad_campaigns
+    FOR UPDATE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can delete ad campaigns from their organization" ON ad_campaigns
+    FOR DELETE USING (
+        organization_id IN (
+            SELECT organization_id FROM user_organizations 
+            WHERE user_id = auth.uid()
+        )
+    );
+
+-- Update triggers for updated_at
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+CREATE TRIGGER update_showcases_updated_at BEFORE UPDATE ON showcases
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_integrations_updated_at BEFORE UPDATE ON integrations
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_ad_campaigns_updated_at BEFORE UPDATE ON ad_campaigns
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

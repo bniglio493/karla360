@@ -1,0 +1,285 @@
+// ============================================
+// API ROUTE - SINCRONIZAÇÃO DE PROPRIEDADES
+// ============================================
+
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { PortalManager } from '@/lib/portals/portal-manager'
+import { PortalType, PortalProperty } from '@/lib/portals/types'
+
+const portalManager = new PortalManager()
+
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
+    }
+
+    const body = await request.json()
+    const { action, portalTypes, propertyId, karlaId, portalId } = body
+
+    switch (action) {
+      case 'sync_all':
+        return await syncAllProperties(portalTypes)
+      
+      case 'sync_property':
+        return await syncSingleProperty(portalTypes, karlaId, portalId)
+      
+      case 'list_portal_properties':
+        return await listPortalProperties(portalTypes, body.filters)
+      
+      case 'create_property':
+        return await createPropertyInPortals(portalTypes, body.property)
+      
+      case 'update_property':
+        return await updatePropertyInPortals(portalTypes, portalId, body.property)
+      
+      case 'delete_property':
+        return await deletePropertyFromPortals(portalTypes, portalId)
+      
+      default:
+        return NextResponse.json({ error: 'Ação não especificada' }, { status: 400 })
+    }
+  } catch (error) {
+    console.error('Erro na API de sincronização:', error)
+    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 })
+  }
+}
+
+// ============================================
+// HANDLERS DE SINCRONIZAÇÃO
+// ============================================
+
+async function syncAllProperties(portalTypes?: PortalType[]) {
+  try {
+    // Buscar todas as propriedades do Karla360
+    const supabase = await createClient()
+    const { data: properties, error } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('organization_id', (await supabase.auth.getUser()).data.user?.id)
+
+    if (error) {
+      throw new Error(`Erro ao buscar propriedades: ${error.message}`)
+    }
+
+    // Converter para formato PortalProperty
+    const portalProperties: PortalProperty[] = properties.map(prop => ({
+      portalId: prop.portal_id,
+      portalType: prop.portal_type as PortalType,
+      title: prop.title,
+      description: prop.description,
+      type: prop.type,
+      purpose: prop.purpose,
+      status: prop.status,
+      address: prop.address,
+      city: prop.city,
+      state: prop.state,
+      zipCode: prop.zip_code,
+      country: prop.country as 'BR' | 'PT',
+      latitude: prop.latitude,
+      longitude: prop.longitude,
+      bedrooms: prop.bedrooms,
+      bathrooms: prop.bathrooms,
+      suites: prop.suites,
+      parkingSpaces: prop.parking_spaces,
+      totalArea: prop.total_area,
+      builtArea: prop.built_area,
+      currency: prop.currency,
+      salePrice: prop.sale_price,
+      rentPrice: prop.rent_price,
+      condoFee: prop.condo_fee,
+      iptu: prop.iptu,
+      images: [], // TODO: Buscar imagens
+      features: prop.features || [],
+      portalSpecificData: prop.portal_specific_data || {},
+      createdAt: new Date(prop.created_at),
+      updatedAt: new Date(prop.updated_at),
+      lastSyncAt: prop.last_sync_at ? new Date(prop.last_sync_at) : undefined,
+      syncStatus: prop.sync_status as any
+    }))
+
+    // Sincronizar com os portals
+    const results = await portalManager.syncAllProperties(portalProperties)
+    
+    // Converter resultados para formato de resposta
+    const syncResults = Array.from(results.entries()).map(([portalType, results]) => ({
+      portalType,
+      total: results.length,
+      successful: results.filter(r => r.success).length,
+      failed: results.filter(r => !r.success).length,
+      results: results.map(r => ({
+        success: r.success,
+        operation: r.operation,
+        portalId: r.portalId,
+        karlaId: r.karlaId,
+        error: r.error
+      }))
+    }))
+
+    return NextResponse.json({
+      success: true,
+      message: 'Sincronização concluída',
+      results: syncResults,
+      totalPortals: syncResults.length,
+      totalProperties: portalProperties.length
+    })
+  } catch (error) {
+    console.error('Erro na sincronização geral:', error)
+    return NextResponse.json({
+      success: false,
+      error: error.message
+    }, { status: 500 })
+  }
+}
+
+async function syncSingleProperty(portalTypes: PortalType[], karlaId: string, portalId: string) {
+  const results = []
+  
+  for (const portalType of portalTypes) {
+    try {
+      const result = await portalManager.syncProperty(portalType, karlaId, portalId)
+      results.push({
+        portalType,
+        ...result
+      })
+    } catch (error) {
+      results.push({
+        portalType,
+        success: false,
+        operation: 'sync',
+        error: error.message
+      })
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    results,
+    total: results.length,
+    successful: results.filter(r => r.success).length
+  })
+}
+
+async function listPortalProperties(portalTypes: PortalType[], filters?: any) {
+  try {
+    const results = await portalManager.listProperties(portalTypes, filters)
+    
+    const portalProperties = Array.from(results.entries()).map(([portalType, properties]) => ({
+      portalType,
+      count: properties.length,
+      properties: properties.map(prop => ({
+        portalId: prop.portalId,
+        title: prop.title,
+        type: prop.type,
+        purpose: prop.purpose,
+        city: prop.city,
+        state: prop.state,
+        currency: prop.currency,
+        salePrice: prop.salePrice,
+        rentPrice: prop.rentPrice,
+        status: prop.status,
+        lastSyncAt: prop.lastSyncAt
+      }))
+    }))
+
+    return NextResponse.json({
+      success: true,
+      results: portalProperties,
+      total: portalProperties.reduce((sum, p) => sum + p.count, 0)
+    })
+  } catch (error) {
+    console.error('Erro ao listar propriedades dos portals:', error)
+    return NextResponse.json({
+      success: false,
+      error: error.message
+    }, { status: 500 })
+  }
+}
+
+async function createPropertyInPortals(portalTypes: PortalType[], property: PortalProperty) {
+  const results = []
+  
+  for (const portalType of portalTypes) {
+    try {
+      const result = await portalManager.createProperty(portalType, property)
+      results.push({
+        portalType,
+        ...result
+      })
+    } catch (error) {
+      results.push({
+        portalType,
+        success: false,
+        operation: 'create',
+        error: error.message
+      })
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    results,
+    total: results.length,
+    successful: results.filter(r => r.success).length
+  })
+}
+
+async function updatePropertyInPortals(portalTypes: PortalType[], portalId: string, property: PortalProperty) {
+  const results = []
+  
+  for (const portalType of portalTypes) {
+    try {
+      const result = await portalManager.updateProperty(portalType, portalId, property)
+      results.push({
+        portalType,
+        ...result
+      })
+    } catch (error) {
+      results.push({
+        portalType,
+        success: false,
+        operation: 'update',
+        error: error.message
+      })
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    results,
+    total: results.length,
+    successful: results.filter(r => r.success).length
+  })
+}
+
+async function deletePropertyFromPortals(portalTypes: PortalType[], portalId: string) {
+  const results = []
+  
+  for (const portalType of portalTypes) {
+    try {
+      const result = await portalManager.deleteProperty(portalType, portalId)
+      results.push({
+        portalType,
+        ...result
+      })
+    } catch (error) {
+      results.push({
+        portalType,
+        success: false,
+        operation: 'delete',
+        error: error.message
+      })
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    results,
+    total: results.length,
+    successful: results.filter(r => r.success).length
+  })
+}

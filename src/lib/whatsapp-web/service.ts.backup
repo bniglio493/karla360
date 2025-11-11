@@ -1,0 +1,391 @@
+import { Client, LocalAuth, Message } from 'whatsapp-web.js'
+import { createServiceClient } from '@/lib/supabase/server'
+
+export interface WhatsAppWebConfig {
+  sessionName: string
+  agentId: string
+  phoneNumber?: string
+}
+
+export interface WhatsAppWebStatus {
+  isConnected: boolean
+  qrCode?: string
+  phoneNumber?: string
+  error?: string
+}
+
+export class WhatsAppWebService {
+  private client: Client
+  private config: WhatsAppWebConfig
+  private qrCode: string | null = null
+  private isConnected = false
+  private phoneNumber: string | null = null
+  private supabase = createServiceClient()
+
+  constructor(config: WhatsAppWebConfig) {
+    this.config = config
+    
+    this.client = new Client({
+      authStrategy: new LocalAuth({
+        clientId: `whatsapp-web-${config.agentId}`
+      }),
+      puppeteer: {
+        headless: true,
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-accelerated-2d-canvas',
+          '--no-first-run',
+          '--no-zygote',
+          '--disable-gpu'
+        ]
+      }
+    })
+
+    this.setupEventListeners()
+  }
+
+  private setupEventListeners() {
+    // QR Code generated
+    this.client.on('qr', async (qr) => {
+      console.log('QR Code generated for agent:', this.config.agentId)
+      this.qrCode = qr
+      await this.updateAgentStatus({
+        isConnected: false,
+        qrCode: this.qrCode
+      })
+    })
+
+    // Client ready
+    this.client.on('ready', async () => {
+      console.log('WhatsApp Web connected for agent:', this.config.agentId)
+      this.isConnected = true
+      this.phoneNumber = this.client.info?.wid?.user || null
+      
+      await this.updateAgentStatus({
+        isConnected: true,
+        phoneNumber: this.phoneNumber || undefined
+      })
+    })
+
+    // Message received
+    this.client.on('message', async (message) => {
+      await this.handleIncomingMessage(message)
+    })
+
+    // Authentication failure
+    this.client.on('auth_failure', async (msg) => {
+      console.error('WhatsApp Web auth failure:', msg)
+      await this.updateAgentStatus({
+        isConnected: false,
+        error: 'Authentication failed'
+      })
+    })
+
+    // Disconnected
+    this.client.on('disconnected', async (reason) => {
+      console.log('WhatsApp Web disconnected:', reason)
+      this.isConnected = false
+      await this.updateAgentStatus({
+        isConnected: false,
+        error: 'Disconnected'
+      })
+    })
+  }
+
+  async start(): Promise<void> {
+    try {
+      await this.client.initialize()
+    } catch (error) {
+      console.error('Error starting WhatsApp Web client:', error)
+      await this.updateAgentStatus({
+        isConnected: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      })
+    }
+  }
+
+  async stop(): Promise<void> {
+    try {
+      await this.client.destroy()
+      this.isConnected = false
+    } catch (error) {
+      console.error('Error stopping WhatsApp Web client:', error)
+    }
+  }
+
+  async sendMessage(to: string, message: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    try {
+      if (!this.isConnected) {
+        return {
+          success: false,
+          error: 'WhatsApp Web not connected'
+        }
+      }
+
+      const chatId = `${to}@c.us`
+      const result = await this.client.sendMessage(chatId, message)
+      
+      return {
+        success: true,
+        messageId: result.id._serialized
+      }
+    } catch (error) {
+      console.error('Error sending message:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }
+    }
+  }
+
+  async sendImage(to: string, imagePath: string, caption?: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    try {
+      if (!this.isConnected) {
+        return {
+          success: false,
+          error: 'WhatsApp Web not connected'
+        }
+      }
+
+      const chatId = `${to}@c.us`
+      const result = await this.client.sendMessage(chatId, {
+        image: { url: imagePath },
+        caption: caption || ''
+      })
+      
+      return {
+        success: true,
+        messageId: result.id._serialized
+      }
+    } catch (error) {
+      console.error('Error sending image:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }
+    }
+  }
+
+  private async handleIncomingMessage(message: Message): Promise<void> {
+    try {
+      if (!this.supabase) return
+
+      const contact = await message.getContact()
+      const phoneNumber = contact.number
+      const messageText = message.body
+      const messageId = message.id._serialized
+      const timestamp = message.timestamp * 1000
+
+      // Find or create contact
+      const { data: existingContact, error: contactError } = await this.supabase
+        .from('contacts')
+        .select('*')
+        .eq('phone', phoneNumber)
+        .single()
+
+      let contactId: string
+      if (contactError || !existingContact) {
+        // Create new contact
+        const { data: newContact, error: createError } = await this.supabase
+          .from('contacts')
+          .insert({
+            name: contact.name || `WhatsApp ${phoneNumber}`,
+            phone: phoneNumber,
+            source: 'whatsapp_web',
+            organization_id: 'default', // You might want to get this from agent config
+            created_by: 'system',
+            updated_by: 'system',
+          })
+          .select()
+          .single()
+
+        if (createError) {
+          console.error('Error creating contact:', createError)
+          return
+        }
+        contactId = newContact.id
+      } else {
+        contactId = existingContact.id
+      }
+
+      // Create message record
+      const { error: messageError } = await this.supabase
+        .from('messages')
+        .insert({
+          organization_id: existingContact?.organization_id || 'default',
+          contact_id: contactId,
+          channel: 'WHATSAPP_WEB',
+          direction: 'INBOUND',
+          content: messageText,
+          external_id: messageId,
+          thread_id: phoneNumber,
+          created_at: new Date(timestamp).toISOString(),
+          created_by: null,
+        })
+
+      if (messageError) {
+        console.error('Error creating message:', messageError)
+        return
+      }
+
+      // Process with AI agent
+      await this.processWithAI(messageText, phoneNumber, contactId)
+    } catch (error) {
+      console.error('Error handling incoming message:', error)
+    }
+  }
+
+  private async processWithAI(messageText: string, phoneNumber: string, contactId: string): Promise<void> {
+    try {
+      if (!this.supabase) return
+
+      // Get agent configuration
+      const { data: agent, error: agentError } = await this.supabase
+        .from('ai_agents')
+        .select('*')
+        .eq('id', this.config.agentId)
+        .single()
+
+      if (agentError || !agent) {
+        console.error('Error fetching agent:', agentError)
+        return
+      }
+
+      // Generate AI response
+      const aiResponse = await this.generateAIResponse(agent, messageText)
+
+      // Send response via WhatsApp Web
+      const result = await this.sendMessage(phoneNumber, aiResponse)
+      
+      if (result.success) {
+        // Save outgoing message
+        await this.supabase
+          .from('messages')
+          .insert({
+            organization_id: agent.organization_id,
+            contact_id: contactId,
+            channel: 'WHATSAPP_WEB',
+            direction: 'OUTBOUND',
+            content: aiResponse,
+            external_id: result.messageId,
+            thread_id: phoneNumber,
+            created_at: new Date().toISOString(),
+            created_by: agent.user_id,
+          })
+      }
+    } catch (error) {
+      console.error('Error processing with AI:', error)
+    }
+  }
+
+  private async generateAIResponse(agent: any, messageText: string): Promise<string> {
+    // This is a simplified AI response generation
+    // In a real implementation, you would integrate with your AI service
+    
+    const responses = [
+      `Olá! Sou ${agent.name}, ${agent.role || 'seu assistente virtual'}. Como posso ajudá-lo hoje?`,
+      `Obrigado pela sua mensagem! ${agent.opening_message || 'Estou aqui para ajudar.'}`,
+      `Entendi sua pergunta: "${messageText}". Deixe-me verificar as informações para você.`,
+      `Olá! Recebi sua mensagem e estou processando sua solicitação. Em breve retorno com uma resposta completa.`
+    ]
+
+    // Simple response selection based on message content
+    if (messageText.toLowerCase().includes('olá') || messageText.toLowerCase().includes('oi')) {
+      return responses[0]
+    } else if (messageText.toLowerCase().includes('obrigado') || messageText.toLowerCase().includes('valeu')) {
+      return responses[1]
+    } else if (messageText.toLowerCase().includes('?')) {
+      return responses[2]
+    } else {
+      return responses[3]
+    }
+  }
+
+  private async updateAgentStatus(status: WhatsAppWebStatus): Promise<void> {
+    try {
+      if (!this.supabase) return
+
+      await this.supabase
+        .from('ai_agent_channels')
+        .update({
+          config: {
+            ...status,
+            sessionName: this.config.sessionName,
+            lastUpdated: new Date().toISOString()
+          }
+        })
+        .eq('agent_id', this.config.agentId)
+        .eq('channel_type', 'WHATSAPP_WEB')
+    } catch (error) {
+      console.error('Error updating agent status:', error)
+    }
+  }
+
+  getStatus(): WhatsAppWebStatus {
+    return {
+      isConnected: this.isConnected,
+      qrCode: this.qrCode || undefined,
+      phoneNumber: this.phoneNumber || undefined
+    }
+  }
+}
+
+// Singleton to manage multiple WhatsApp Web instances
+class WhatsAppWebManager {
+  private instances: Map<string, WhatsAppWebService> = new Map()
+
+  async getInstance(agentId: string): Promise<WhatsAppWebService | null> {
+    if (this.instances.has(agentId)) {
+      return this.instances.get(agentId)!
+    }
+
+    try {
+      const supabase = createServiceClient()
+      if (!supabase) return null
+
+      const { data: channel, error } = await supabase
+        .from('ai_agent_channels')
+        .select('config')
+        .eq('agent_id', agentId)
+        .eq('channel_type', 'WHATSAPP_WEB')
+        .eq('is_active', true)
+        .single()
+
+      if (error || !channel?.config) {
+        console.error('No WhatsApp Web config found for agent:', agentId)
+        return null
+      }
+
+      const service = new WhatsAppWebService({
+        sessionName: channel.config.sessionName || `agent-${agentId}`,
+        agentId,
+        phoneNumber: channel.config.phoneNumber
+      })
+
+      this.instances.set(agentId, service)
+      return service
+    } catch (error) {
+      console.error('Error creating WhatsApp Web instance:', error)
+      return null
+    }
+  }
+
+  async stopInstance(agentId: string): Promise<void> {
+    const instance = this.instances.get(agentId)
+    if (instance) {
+      await instance.stop()
+      this.instances.delete(agentId)
+    }
+  }
+
+  async stopAll(): Promise<void> {
+    for (const [agentId, instance] of this.instances) {
+      await instance.stop()
+    }
+    this.instances.clear()
+  }
+}
+
+export const whatsappWebManager = new WhatsAppWebManager()

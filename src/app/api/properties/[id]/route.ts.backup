@@ -1,0 +1,295 @@
+import { createClient } from '@/lib/supabase/server'
+import { NextRequest, NextResponse } from 'next/server'
+
+// GET /api/properties/[id] - Buscar detalhes de uma propriedade
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar propriedade com imagens
+    const { data: property, error } = await supabase
+      .from('properties')
+      .select(`
+        *,
+        property_images (
+          id,
+          url,
+          filename,
+          is_cover,
+          order_index,
+          created_at
+        )
+      `)
+      .eq('id', params.id)
+      .single()
+
+    if (error || !property) {
+      return NextResponse.json(
+        { error: 'Propriedade não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Verificar se o usuário tem acesso a esta propriedade (mesma organização)
+    const { data: userData } = await supabase
+      .from('users')
+      .select('organization_id')
+      .eq('id', user.id)
+      .single()
+
+    if (property.organization_id !== userData?.organization_id) {
+      return NextResponse.json(
+        { error: 'Acesso negado' },
+        { status: 403 }
+      )
+    }
+
+    // Ordenar imagens
+    if (property.property_images) {
+      property.property_images.sort((a: any, b: any) => {
+        // Cover sempre primeiro
+        if (a.is_cover) return -1
+        if (b.is_cover) return 1
+        // Depois por order_index
+        return a.order_index - b.order_index
+      })
+    }
+
+    return NextResponse.json({ property })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// PUT /api/properties/[id] - Atualizar propriedade
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar propriedade existente
+    const { data: existingProperty, error: fetchError } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('id', params.id)
+      .single()
+
+    if (fetchError || !existingProperty) {
+      return NextResponse.json(
+        { error: 'Propriedade não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Verificar se o usuário é o dono da propriedade
+    if (existingProperty.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Você não tem permissão para editar esta propriedade' },
+        { status: 403 }
+      )
+    }
+
+    // Parse do body
+    const body = await request.json()
+
+    // Validar preços se purpose foi alterado
+    const newPurpose = body.purpose || existingProperty.purpose
+
+    if (newPurpose === 'sale') {
+      const salePrice = body.sale_price ?? existingProperty.sale_price
+      if (!salePrice || salePrice <= 0) {
+        return NextResponse.json(
+          { error: 'Propriedade para venda deve ter sale_price > 0' },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (newPurpose === 'rent') {
+      const rentPrice = body.rent_price ?? existingProperty.rent_price
+      if (!rentPrice || rentPrice <= 0) {
+        return NextResponse.json(
+          { error: 'Propriedade para aluguel deve ter rent_price > 0' },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (newPurpose === 'both') {
+      const salePrice = body.sale_price ?? existingProperty.sale_price
+      const rentPrice = body.rent_price ?? existingProperty.rent_price
+      if ((!salePrice || salePrice <= 0) && (!rentPrice || rentPrice <= 0)) {
+        return NextResponse.json(
+          { error: 'Propriedade para venda/aluguel deve ter pelo menos um preço > 0' },
+          { status: 400 }
+        )
+      }
+    }
+
+    // Preparar dados para atualização (apenas campos fornecidos)
+    const updateData: any = {}
+
+    // Campos básicos
+    if (body.title !== undefined) updateData.title = body.title
+    if (body.description !== undefined) updateData.description = body.description
+    if (body.type !== undefined) updateData.type = body.type
+    if (body.purpose !== undefined) updateData.purpose = body.purpose
+    if (body.status !== undefined) updateData.status = body.status
+    
+    // Localização
+    if (body.street !== undefined) updateData.street = body.street
+    if (body.number !== undefined) updateData.number = body.number
+    if (body.complement !== undefined) updateData.complement = body.complement
+    if (body.neighborhood !== undefined) updateData.neighborhood = body.neighborhood
+    if (body.city !== undefined) updateData.city = body.city
+    if (body.state !== undefined) updateData.state = body.state
+    if (body.zip_code !== undefined) updateData.zip_code = body.zip_code
+    if (body.country !== undefined) updateData.country = body.country
+    if (body.latitude !== undefined) updateData.latitude = body.latitude
+    if (body.longitude !== undefined) updateData.longitude = body.longitude
+    
+    // Características
+    if (body.bedrooms !== undefined) updateData.bedrooms = body.bedrooms
+    if (body.bathrooms !== undefined) updateData.bathrooms = body.bathrooms
+    if (body.suites !== undefined) updateData.suites = body.suites
+    if (body.parking_spaces !== undefined) updateData.parking_spaces = body.parking_spaces
+    if (body.total_area !== undefined) updateData.total_area = body.total_area
+    if (body.built_area !== undefined) updateData.built_area = body.built_area
+    
+    // Valores
+    if (body.currency !== undefined) updateData.currency = body.currency
+    if (body.sale_price !== undefined) updateData.sale_price = body.sale_price
+    if (body.rent_price !== undefined) updateData.rent_price = body.rent_price
+    if (body.condo_fee !== undefined) updateData.condo_fee = body.condo_fee
+    if (body.iptu !== undefined) updateData.iptu = body.iptu
+    
+    // Features e metadata
+    if (body.features !== undefined) updateData.features = body.features
+    if (body.ai_description !== undefined) updateData.ai_description = body.ai_description
+    if (body.portal_integrations !== undefined) updateData.portal_integrations = body.portal_integrations
+
+    // Atualizar propriedade
+    const { data: property, error: updateError } = await supabase
+      .from('properties')
+      .update(updateData)
+      .eq('id', params.id)
+      .select()
+      .single()
+
+    if (updateError) {
+      console.error('Erro ao atualizar propriedade:', updateError)
+      return NextResponse.json(
+        { error: 'Erro ao atualizar propriedade' },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({ property })
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// DELETE /api/properties/[id] - Deletar propriedade
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Buscar propriedade existente
+    const { data: existingProperty, error: fetchError } = await supabase
+      .from('properties')
+      .select('user_id')
+      .eq('id', params.id)
+      .single()
+
+    if (fetchError || !existingProperty) {
+      return NextResponse.json(
+        { error: 'Propriedade não encontrada' },
+        { status: 404 }
+      )
+    }
+
+    // Verificar se o usuário é o dono da propriedade
+    if (existingProperty.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Você não tem permissão para deletar esta propriedade' },
+        { status: 403 }
+      )
+    }
+
+    // Deletar propriedade (CASCADE vai deletar imagens, views e matches)
+    const { error: deleteError } = await supabase
+      .from('properties')
+      .delete()
+      .eq('id', params.id)
+
+    if (deleteError) {
+      console.error('Erro ao deletar propriedade:', deleteError)
+      return NextResponse.json(
+        { error: 'Erro ao deletar propriedade' },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json(
+      { message: 'Propriedade deletada com sucesso' },
+      { status: 200 }
+    )
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+

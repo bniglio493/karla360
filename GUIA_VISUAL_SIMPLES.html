@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚀 Guia Visual - Fokus360</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            color: #333;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            margin-bottom: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        
+        h1 {
+            font-size: 2.5em;
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle {
+            font-size: 1.2em;
+            color: #666;
+        }
+        
+        .passo {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        
+        .passo-numero {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5em;
+            font-weight: bold;
+            margin-right: 15px;
+            vertical-align: middle;
+        }
+        
+        .passo-titulo {
+            font-size: 1.5em;
+            color: #333;
+            margin-bottom: 15px;
+            display: inline-block;
+        }
+        
+        .codigo {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 20px;
+            border-radius: 10px;
+            font-family: 'Courier New', monospace;
+            margin: 15px 0;
+            overflow-x: auto;
+            position: relative;
+        }
+        
+        .copiar-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+        
+        .copiar-btn:hover {
+            background: #764ba2;
+        }
+        
+        .instrucao {
+            background: #f0f7ff;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        
+        .sucesso {
+            background: #d4edda;
+            border-left: 4px solid #28a745;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            text-align: center;
+            font-size: 1.2em;
+        }
+        
+        .alerta {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        
+        ul {
+            margin-left: 20px;
+            margin-top: 10px;
+        }
+        
+        li {
+            margin: 8px 0;
+            line-height: 1.6;
+        }
+        
+        .arquivo {
+            background: #e7f3ff;
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            display: inline-block;
+            margin: 5px 0;
+        }
+        
+        .link {
+            background: #667eea;
+            color: white;
+            padding: 15px 30px;
+            border-radius: 10px;
+            text-decoration: none;
+            display: inline-block;
+            margin: 10px 0;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+        
+        .link:hover {
+            background: #764ba2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚀 GUIA SUPER FÁCIL</h1>
+            <p class="subtitle">Fokus360 - Últimos Passos</p>
+        </div>
+        
+        <!-- PASSO 1 -->
+        <div class="passo">
+            <span class="passo-numero">1</span>
+            <h2 class="passo-titulo">Abrir o Supabase</h2>
+            <div class="instrucao">
+                <strong>📍 O que fazer:</strong>
+                <ol>
+                    <li>Clique no link abaixo</li>
+                    <li>Faça login (se necessário)</li>
+                    <li>Selecione o projeto <strong>Fokus360</strong></li>
+                </ol>
+            </div>
+            <a href="https://supabase.com/dashboard" target="_blank" class="link">
+                🔗 ABRIR SUPABASE DASHBOARD
+            </a>
+        </div>
+        
+        <!-- PASSO 2 -->
+        <div class="passo">
+            <span class="passo-numero">2</span>
+            <h2 class="passo-titulo">Abrir SQL Editor</h2>
+            <div class="instrucao">
+                <strong>📍 O que fazer:</strong>
+                <ol>
+                    <li>No menu lateral <strong>ESQUERDO</strong></li>
+                    <li>Procure por <strong>"SQL Editor"</strong></li>
+                    <li>Clique em <strong>"SQL Editor"</strong></li>
+                    <li>Clique em <strong>"+ New query"</strong></li>
+                </ol>
+            </div>
+        </div>
+        
+        <!-- PASSO 3 -->
+        <div class="passo">
+            <span class="passo-numero">3</span>
+            <h2 class="passo-titulo">Primeira Migration</h2>
+            <div class="instrucao">
+                <strong>📂 Abra este arquivo no seu computador:</strong>
+                <div class="arquivo">
+                    supabase/migrations/040_multi_channel_ads_tracking.sql
+                </div>
+            </div>
+            <div class="alerta">
+                ⚠️ <strong>IMPORTANTE:</strong> Copie TODO o conteúdo do arquivo (Ctrl+A ou Cmd+A, depois Ctrl+C ou Cmd+C)
+            </div>
+            <div class="instrucao">
+                <strong>📍 No Supabase:</strong>
+                <ol>
+                    <li>Cole o conteúdo copiado (Ctrl+V ou Cmd+V)</li>
+                    <li>Clique no botão <strong>"Run"</strong> (ou F5)</li>
+                    <li>Aguarde aparecer <strong>"Success ✅"</strong></li>
+                </ol>
+            </div>
+        </div>
+        
+        <!-- PASSO 4 -->
+        <div class="passo">
+            <span class="passo-numero">4</span>
+            <h2 class="passo-titulo">Segunda Migration</h2>
+            <div class="instrucao">
+                <strong>📍 No Supabase:</strong>
+                <ol>
+                    <li>Clique em <strong>"+ New query"</strong> novamente</li>
+                </ol>
+            </div>
+            <div class="instrucao">
+                <strong>📂 Abra este arquivo:</strong>
+                <div class="arquivo">
+                    supabase/migrations/041_intelligent_triggers.sql
+                </div>
+            </div>
+            <div class="instrucao">
+                <strong>📍 Faça o mesmo:</strong>
+                <ol>
+                    <li>Copie TODO o conteúdo</li>
+                    <li>Cole no SQL Editor</li>
+                    <li>Clique em <strong>"Run"</strong></li>
+                    <li>Aguarde <strong>"Success ✅"</strong></li>
+                </ol>
+            </div>
+        </div>
+        
+        <!-- PASSO 5 -->
+        <div class="passo">
+            <span class="passo-numero">5</span>
+            <h2 class="passo-titulo">Adicionar Colunas (Último SQL!)</h2>
+            <div class="instrucao">
+                <strong>📍 No Supabase:</strong>
+                <ol>
+                    <li>Clique em <strong>"+ New query"</strong> mais uma vez</li>
+                </ol>
+            </div>
+            <div class="codigo" id="codigo1">
+ALTER TABLE organizations 
+  ADD COLUMN IF NOT EXISTS ai_daily_limit DECIMAL(10,2) DEFAULT 10.00,
+  ADD COLUMN IF NOT EXISTS ai_monthly_limit DECIMAL(10,2) DEFAULT 200.00;
+                <button class="copiar-btn" onclick="copiar('codigo1')">📋 Copiar</button>
+            </div>
+            <div class="instrucao">
+                <ol>
+                    <li>Cole este código</li>
+                    <li>Clique em <strong>"Run"</strong></li>
+                    <li>Aguarde <strong>"Success ✅"</strong></li>
+                </ol>
+            </div>
+        </div>
+        
+        <!-- PASSO 6 -->
+        <div class="passo">
+            <span class="passo-numero">6</span>
+            <h2 class="passo-titulo">Verificar se Funcionou</h2>
+            <div class="instrucao">
+                <strong>📍 Teste final:</strong>
+                <ol>
+                    <li>Clique em <strong>"+ New query"</strong></li>
+                    <li>Cole o código abaixo</li>
+                    <li>Clique em <strong>"Run"</strong></li>
+                </ol>
+            </div>
+            <div class="codigo" id="codigo2">
+SELECT table_name 
+FROM information_schema.tables 
+WHERE table_schema = 'public' 
+AND table_name IN (
+  'contact_channels', 
+  'campaigns', 
+  'conversation_summaries', 
+  'conversion_events',
+  'ai_usage_costs'
+);
+                <button class="copiar-btn" onclick="copiar('codigo2')">📋 Copiar</button>
+            </div>
+            <div class="sucesso">
+                ✅ Se aparecer <strong>5 TABELAS</strong>, está TUDO PRONTO! 🎉
+            </div>
+        </div>
+        
+        <!-- PASSO 7 -->
+        <div class="passo">
+            <span class="passo-numero">7</span>
+            <h2 class="passo-titulo">Iniciar o Sistema!</h2>
+            <div class="instrucao">
+                <strong>💻 No terminal do seu Mac:</strong>
+            </div>
+            <div class="codigo" id="codigo3">
+cd /Users/brunoniglio/fokus360
+bash iniciar.sh
+                <button class="copiar-btn" onclick="copiar('codigo3')">📋 Copiar</button>
+            </div>
+            <div class="alerta">
+                ⏳ Aguarde aparecer: <strong>"✓ Ready in 3.2s"</strong>
+            </div>
+        </div>
+        
+        <!-- PASSO 8 -->
+        <div class="passo">
+            <span class="passo-numero">8</span>
+            <h2 class="passo-titulo">Abrir no Navegador!</h2>
+            <div class="instrucao">
+                <strong>🌐 Copie e cole no navegador:</strong>
+            </div>
+            <div class="codigo" id="codigo4">
+http://localhost:3001/dashboard/analytics
+                <button class="copiar-btn" onclick="copiar('codigo4')">📋 Copiar</button>
+            </div>
+            <div class="sucesso">
+                🎉🎉🎉 PRONTO! VOCÊ VAI VER O DASHBOARD FUNCIONANDO! 🎉🎉🎉
+            </div>
+        </div>
+        
+        <!-- RESUMO -->
+        <div class="passo" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;">
+            <h2 style="color: white; text-align: center; margin-bottom: 20px;">✅ RESUMO RÁPIDO</h2>
+            <ol style="font-size: 1.1em; line-height: 2;">
+                <li>Abrir Supabase → SQL Editor</li>
+                <li>New Query → Colar arquivo <code>040_...sql</code> → Run</li>
+                <li>New Query → Colar arquivo <code>041_...sql</code> → Run</li>
+                <li>New Query → Colar código <code>ALTER TABLE...</code> → Run</li>
+                <li>Verificar (deve mostrar 5 tabelas)</li>
+                <li>Rodar <code>bash iniciar.sh</code></li>
+                <li>Abrir no navegador!</li>
+            </ol>
+        </div>
+        
+        <div class="header" style="margin-top: 30px;">
+            <h2>💪 VOCÊ CONSEGUE!</h2>
+            <p>É só copiar e colar. Qualquer dúvida, me avise!</p>
+        </div>
+    </div>
+    
+    <script>
+        function copiar(id) {
+            const elemento = document.getElementById(id);
+            const texto = elemento.innerText.replace('📋 Copiar', '').trim();
+            
+            navigator.clipboard.writeText(texto).then(() => {
+                const btn = elemento.querySelector('.copiar-btn');
+                btn.innerText = '✅ Copiado!';
+                btn.style.background = '#28a745';
+                
+                setTimeout(() => {
+                    btn.innerText = '📋 Copiar';
+                    btn.style.background = '#667eea';
+                }, 2000);
+            });
+        }
+    </script>
+</body>
+</html>
+

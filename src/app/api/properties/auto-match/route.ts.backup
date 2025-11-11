@@ -1,0 +1,490 @@
+import { createClient } from '@/lib/supabase/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { PropertyMatchingAI } from '@/lib/ai/property-matching'
+
+// POST /api/properties/auto-match - Matching automático de propriedades com leads
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createClient()
+    
+    // Verificar autenticação
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Não autenticado' },
+        { status: 401 }
+      )
+    }
+
+    // Parse do body
+    const body = await request.json()
+    const { 
+      property_id, 
+      lead_id, 
+      organization_id,
+      min_score = 50,
+      max_matches = 10
+    } = body
+
+    // Se property_id for fornecido, buscar leads compatíveis
+    if (property_id) {
+      return await findLeadsForProperty(supabase, property_id, min_score, max_matches)
+    }
+
+    // Se lead_id for fornecido, buscar propriedades compatíveis
+    if (lead_id) {
+      return await findPropertiesForLead(supabase, lead_id, min_score, max_matches)
+    }
+
+    // Se organization_id for fornecido, fazer matching em massa
+    if (organization_id) {
+      return await bulkMatching(supabase, organization_id, min_score, max_matches)
+    }
+
+    return NextResponse.json(
+      { error: 'property_id, lead_id ou organization_id é obrigatório' },
+      { status: 400 }
+    )
+
+  } catch (error) {
+    console.error('Erro interno:', error)
+    return NextResponse.json(
+      { error: 'Erro interno do servidor' },
+      { status: 500 }
+    )
+  }
+}
+
+// Buscar leads compatíveis para uma propriedade
+async function findLeadsForProperty(supabase: any, property_id: string, min_score: number, max_matches: number) {
+  // Buscar propriedade
+  const { data: property, error: propertyError } = await supabase
+    .from('properties')
+    .select('*')
+    .eq('id', property_id)
+    .single()
+
+  if (propertyError || !property) {
+    return NextResponse.json(
+      { error: 'Propriedade não encontrada' },
+      { status: 404 }
+    )
+  }
+
+  // Buscar leads da mesma organização
+  const { data: leads, error: leadsError } = await supabase
+    .from('leads')
+    .select('*')
+    .eq('organization_id', property.organization_id)
+    .in('status', ['NEW', 'QUALIFIED'])
+    .order('lead_score', { ascending: false })
+    .limit(max_matches * 2) // Buscar mais para filtrar depois
+
+  if (leadsError) {
+    return NextResponse.json(
+      { error: 'Erro ao buscar leads' },
+      { status: 500 }
+    )
+  }
+
+  // Calcular matches
+  const matches = []
+  for (const lead of leads) {
+    const matchResult = await calculateMatchScore(property, lead)
+    
+    if (matchResult.score >= min_score) {
+      matches.push({
+        property_id,
+        lead_id: lead.id,
+        match_score: matchResult.score,
+        match_reasons: matchResult.reasons,
+        score_breakdown: matchResult.breakdown,
+        status: 'suggested'
+      })
+    }
+  }
+
+  // Ordenar por score e limitar
+  matches.sort((a, b) => b.match_score - a.match_score)
+  const topMatches = matches.slice(0, max_matches)
+
+  // Inserir matches no banco (upsert para evitar duplicatas)
+  const { data: insertedMatches, error: insertError } = await supabase
+    .from('property_lead_matches')
+    .upsert(topMatches, {
+      onConflict: 'property_id,lead_id',
+      ignoreDuplicates: false
+    })
+    .select(`
+      *,
+      leads:lead_id (
+        id,
+        full_name,
+        email,
+        phone_whatsapp,
+        search_objective,
+        property_type,
+        min_price,
+        max_price,
+        location_interest,
+        lead_score,
+        status
+      )
+    `)
+
+  if (insertError) {
+    console.error('Erro ao inserir matches:', insertError)
+    return NextResponse.json(
+      { error: 'Erro ao salvar matches' },
+      { status: 500 }
+    )
+  }
+
+  return NextResponse.json({
+    matches: insertedMatches,
+    total: topMatches.length,
+    property: {
+      id: property.id,
+      title: property.title,
+      city: property.city,
+      type: property.type,
+      purpose: property.purpose
+    }
+  })
+}
+
+// Buscar propriedades compatíveis para um lead
+async function findPropertiesForLead(supabase: any, lead_id: string, min_score: number, max_matches: number) {
+  // Buscar lead
+  const { data: lead, error: leadError } = await supabase
+    .from('leads')
+    .select('*')
+    .eq('id', lead_id)
+    .single()
+
+  if (leadError || !lead) {
+    return NextResponse.json(
+      { error: 'Lead não encontrado' },
+      { status: 404 }
+    )
+  }
+
+  // Buscar propriedades da mesma organização
+  const { data: properties, error: propertiesError } = await supabase
+    .from('properties')
+    .select('*')
+    .eq('organization_id', lead.organization_id)
+    .eq('status', 'available')
+    .order('created_at', { ascending: false })
+    .limit(max_matches * 2) // Buscar mais para filtrar depois
+
+  if (propertiesError) {
+    return NextResponse.json(
+      { error: 'Erro ao buscar propriedades' },
+      { status: 500 }
+    )
+  }
+
+  // Calcular matches
+  const matches = []
+  for (const property of properties) {
+    const matchResult = await calculateMatchScore(property, lead)
+    
+    if (matchResult.score >= min_score) {
+      matches.push({
+        property_id: property.id,
+        lead_id,
+        match_score: matchResult.score,
+        match_reasons: matchResult.reasons,
+        score_breakdown: matchResult.breakdown,
+        status: 'suggested'
+      })
+    }
+  }
+
+  // Ordenar por score e limitar
+  matches.sort((a, b) => b.match_score - a.match_score)
+  const topMatches = matches.slice(0, max_matches)
+
+  // Inserir matches no banco (upsert para evitar duplicatas)
+  const { data: insertedMatches, error: insertError } = await supabase
+    .from('property_lead_matches')
+    .upsert(topMatches, {
+      onConflict: 'property_id,lead_id',
+      ignoreDuplicates: false
+    })
+    .select(`
+      *,
+      properties:property_id (
+        id,
+        title,
+        city,
+        state,
+        sale_price,
+        rent_price,
+        type,
+        purpose,
+        bedrooms,
+        bathrooms,
+        total_area
+      )
+    `)
+
+  if (insertError) {
+    console.error('Erro ao inserir matches:', insertError)
+    return NextResponse.json(
+      { error: 'Erro ao salvar matches' },
+      { status: 500 }
+    )
+  }
+
+  return NextResponse.json({
+    matches: insertedMatches,
+    total: topMatches.length,
+    lead: {
+      id: lead.id,
+      full_name: lead.full_name,
+      search_objective: lead.search_objective,
+      property_type: lead.property_type,
+      min_price: lead.min_price,
+      max_price: lead.max_price
+    }
+  })
+}
+
+// Matching em massa para uma organização
+async function bulkMatching(supabase: any, organization_id: string, min_score: number, max_matches: number) {
+  // Buscar todas as propriedades disponíveis
+  const { data: properties, error: propertiesError } = await supabase
+    .from('properties')
+    .select('*')
+    .eq('organization_id', organization_id)
+    .eq('status', 'available')
+
+  if (propertiesError) {
+    return NextResponse.json(
+      { error: 'Erro ao buscar propriedades' },
+      { status: 500 }
+    )
+  }
+
+  // Buscar todos os leads qualificados
+  const { data: leads, error: leadsError } = await supabase
+    .from('leads')
+    .select('*')
+    .eq('organization_id', organization_id)
+    .in('status', ['NEW', 'QUALIFIED'])
+
+  if (leadsError) {
+    return NextResponse.json(
+      { error: 'Erro ao buscar leads' },
+      { status: 500 }
+    )
+  }
+
+  // Calcular todos os matches
+  const allMatches = []
+  for (const property of properties) {
+    for (const lead of leads) {
+      const matchResult = await calculateMatchScore(property, lead)
+      
+      if (matchResult.score >= min_score) {
+        allMatches.push({
+          property_id: property.id,
+          lead_id: lead.id,
+          match_score: matchResult.score,
+          match_reasons: matchResult.reasons,
+          score_breakdown: matchResult.breakdown,
+          status: 'suggested'
+        })
+      }
+    }
+  }
+
+  // Ordenar por score e limitar por propriedade
+  const matchesByProperty = new Map()
+  for (const match of allMatches) {
+    if (!matchesByProperty.has(match.property_id)) {
+      matchesByProperty.set(match.property_id, [])
+    }
+    matchesByProperty.get(match.property_id).push(match)
+  }
+
+  // Limitar matches por propriedade
+  const finalMatches = []
+  for (const [propertyId, matches] of matchesByProperty) {
+    const sortedMatches = matches.sort((a, b) => b.match_score - a.match_score)
+    finalMatches.push(...sortedMatches.slice(0, max_matches))
+  }
+
+  // Inserir matches no banco
+  const { data: insertedMatches, error: insertError } = await supabase
+    .from('property_lead_matches')
+    .upsert(finalMatches, {
+      onConflict: 'property_id,lead_id',
+      ignoreDuplicates: false
+    })
+    .select(`
+      *,
+      properties:property_id (
+        id,
+        title,
+        city,
+        type,
+        purpose
+      ),
+      leads:lead_id (
+        id,
+        full_name,
+        search_objective,
+        property_type
+      )
+    `)
+
+  if (insertError) {
+    console.error('Erro ao inserir matches:', insertError)
+    return NextResponse.json(
+      { error: 'Erro ao salvar matches' },
+      { status: 500 }
+    )
+  }
+
+  return NextResponse.json({
+    matches: insertedMatches,
+    total: finalMatches.length,
+    summary: {
+      properties_processed: properties.length,
+      leads_processed: leads.length,
+      matches_created: finalMatches.length
+    }
+  })
+}
+
+// Instância do AI Matching Engine
+const matchingAI = new PropertyMatchingAI()
+
+// Função para calcular score de match entre propriedade e lead usando IA
+async function calculateMatchScore(property: any, lead: any) {
+  try {
+    const matchResult = await matchingAI.calculateMatch(property, lead)
+    
+    return {
+      score: matchResult.score,
+      reasons: matchResult.reasons,
+      breakdown: matchResult.breakdown,
+      confidence: matchResult.confidence,
+      recommendations: matchResult.recommendations
+    }
+  } catch (error) {
+    console.error('Erro no matching IA:', error)
+    
+    // Fallback para algoritmo simples
+    return {
+      score: 50,
+      reasons: ['Análise de IA indisponível'],
+      breakdown: { fallback: 50 },
+      confidence: 'low',
+      recommendations: []
+    }
+  }
+}
+
+// Funções auxiliares para matching
+function checkTypeMatch(propertyType: string, leadType: string): boolean {
+  const typeMapping: any = {
+    'apartment': ['apartamento', 'apartment', 'apto'],
+    'house': ['casa', 'house', 'sobrado'],
+    'studio': ['studio', 'kitnet'],
+    'penthouse': ['cobertura', 'penthouse'],
+    'commercial': ['comercial', 'commercial', 'loja'],
+    'land': ['terreno', 'land', 'lote']
+  }
+
+  const propertyTypes = typeMapping[propertyType] || []
+  return propertyTypes.some((type: string) => 
+    leadType.toLowerCase().includes(type.toLowerCase())
+  )
+}
+
+function checkPurposeMatch(propertyPurpose: string, leadObjective: string): boolean {
+  const purposeMapping: any = {
+    'sale': ['comprar', 'buy', 'compra'],
+    'rent': ['alugar', 'rent', 'aluguel'],
+    'both': ['comprar', 'alugar', 'buy', 'rent']
+  }
+
+  const purposes = purposeMapping[propertyPurpose] || []
+  return purposes.some((purpose: string) => 
+    leadObjective.toLowerCase().includes(purpose.toLowerCase())
+  )
+}
+
+function checkPriceMatch(property: any, lead: any): { score: number; reason: string } {
+  const leadMin = lead.min_price || 0
+  const leadMax = lead.max_price || Infinity
+  
+  // Verificar preço de venda
+  if (property.sale_price && property.sale_price >= leadMin && property.sale_price <= leadMax) {
+    return { score: 25, reason: 'Preço de venda compatível' }
+  }
+  
+  // Verificar preço de aluguel
+  if (property.rent_price && property.rent_price >= leadMin && property.rent_price <= leadMax) {
+    return { score: 25, reason: 'Preço de aluguel compatível' }
+  }
+  
+  // Verificar se está próximo do orçamento (até 20% acima)
+  if (property.sale_price && property.sale_price <= leadMax * 1.2) {
+    return { score: 15, reason: 'Preço próximo ao orçamento' }
+  }
+  
+  if (property.rent_price && property.rent_price <= leadMax * 1.2) {
+    return { score: 15, reason: 'Preço próximo ao orçamento' }
+  }
+  
+  return { score: 0, reason: 'Preço fora do orçamento' }
+}
+
+function checkLocationMatch(property: any, lead: any): number {
+  if (!lead.location_interest || !Array.isArray(lead.location_interest)) {
+    return 0
+  }
+
+  const propertyLocation = `${property.city} ${property.state}`.toLowerCase()
+  
+  for (const interest of lead.location_interest) {
+    if (propertyLocation.includes(interest.toLowerCase())) {
+      return 15
+    }
+  }
+  
+  return 0
+}
+
+function checkCharacteristicsMatch(property: any, lead: any): number {
+  let score = 0
+  
+  // Verificar quartos
+  if (lead.bedrooms && property.bedrooms) {
+    if (property.bedrooms >= lead.bedrooms) {
+      score += 3
+    }
+  }
+  
+  // Verificar banheiros
+  if (lead.bathrooms && property.bathrooms) {
+    if (property.bathrooms >= lead.bathrooms) {
+      score += 3
+    }
+  }
+  
+  // Verificar área
+  if (lead.min_area && property.total_area) {
+    if (property.total_area >= lead.min_area) {
+      score += 4
+    }
+  }
+  
+  return Math.min(score, 10)
+}

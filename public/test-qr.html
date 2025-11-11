@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste WhatsApp QR Client</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .container { 
+            max-width: 400px; 
+            margin: 0 auto; 
+            background: white; 
+            padding: 20px; 
+            border-radius: 10px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); 
+        }
+        .status { 
+            text-align: center; 
+            margin: 20px 0; 
+            padding: 10px; 
+            border-radius: 5px; 
+        }
+        .connecting { background: #fff3cd; color: #856404; }
+        .waiting { background: #d1ecf1; color: #0c5460; }
+        .scanning { background: #d4edda; color: #155724; }
+        .connected { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .qr-container { 
+            text-align: center; 
+            margin: 20px 0; 
+        }
+        canvas { 
+            border: 1px solid #ddd; 
+            border-radius: 5px; 
+        }
+        .overlay { 
+            width: 256px; 
+            height: 256px; 
+            border: 1px solid #ddd; 
+            border-radius: 5px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            background: #f8f9fa; 
+            margin: 0 auto; 
+        }
+        button { 
+            background: #007bff; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 5px; 
+            cursor: pointer; 
+            margin: 5px; 
+        }
+        button:hover { background: #0056b3; }
+        button:disabled { 
+            background: #6c757d; 
+            cursor: not-allowed; 
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Teste WhatsApp QR Client</h1>
+        <div id="root"></div>
+    </div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        function WhatsappQRClient({ serverUrl, onConnected, onError }) {
+            const [status, setStatus] = useState('connecting');
+            const [qrData, setQrData] = useState(null);
+            const [countdown, setCountdown] = useState(60);
+            const [error, setError] = useState(null);
+            const [isGenerating, setIsGenerating] = useState(false);
+            
+            const canvasRef = useRef(null);
+            const countdownRef = useRef(null);
+            const wsRef = useRef(null);
+
+            // WebSocket connection
+            useEffect(() => {
+                const connect = () => {
+                    try {
+                        wsRef.current = new WebSocket(serverUrl);
+                        
+                        wsRef.current.onopen = () => {
+                            console.log('WebSocket conectado');
+                            setStatus('waiting-qr');
+                            setError(null);
+                            
+                            // Solicitar status
+                            setTimeout(() => {
+                                if (wsRef.current?.readyState === WebSocket.OPEN) {
+                                    wsRef.current.send(JSON.stringify({ action: 'get-status' }));
+                                }
+                            }, 100);
+                        };
+                        
+                        wsRef.current.onmessage = (event) => {
+                            const message = JSON.parse(event.data);
+                            console.log('Mensagem recebida:', message);
+                            
+                            switch (message.type) {
+                                case 'qr':
+                                    if (message.data) {
+                                        setQrData(message.data);
+                                        setStatus('scan-qr');
+                                        setCountdown(60);
+                                        setError(null);
+                                        startCountdown();
+                                    }
+                                    break;
+                                    
+                                case 'connected':
+                                    setStatus('connected');
+                                    setQrData(null);
+                                    clearCountdown();
+                                    onConnected?.();
+                                    break;
+                                    
+                                case 'status':
+                                    if (message.data) {
+                                        const { state: wsState, isConnected, hasQR } = message.data;
+                                        
+                                        if (isConnected) {
+                                            setStatus('connected');
+                                            setQrData(null);
+                                            clearCountdown();
+                                            onConnected?.();
+                                        } else if (hasQR) {
+                                            setStatus('scan-qr');
+                                            setCountdown(60);
+                                            startCountdown();
+                                        } else if (wsState === 'connecting') {
+                                            setStatus('waiting-qr');
+                                        } else if (wsState === 'blocked') {
+                                            setStatus('error');
+                                            setError('WhatsApp bloqueado temporariamente');
+                                        }
+                                    }
+                                    break;
+                                    
+                                case 'error':
+                                    setStatus('error');
+                                    setError(message.message || 'Erro desconhecido');
+                                    clearCountdown();
+                                    onError?.(message.message || 'Erro desconhecido');
+                                    break;
+                            }
+                        };
+                        
+                        wsRef.current.onclose = () => {
+                            console.log('WebSocket desconectado');
+                            if (status !== 'connected') {
+                                setStatus('connecting');
+                            }
+                        };
+                        
+                        wsRef.current.onerror = (error) => {
+                            console.error('Erro WebSocket:', error);
+                            setStatus('error');
+                            setError('Erro de conexão');
+                        };
+                        
+                    } catch (err) {
+                        console.error('Erro ao conectar WebSocket:', err);
+                        setStatus('error');
+                        setError('Erro ao conectar');
+                    }
+                };
+                
+                connect();
+                
+                return () => {
+                    if (wsRef.current) {
+                        wsRef.current.close();
+                    }
+                    clearCountdown();
+                };
+            }, [serverUrl, onConnected, onError, status]);
+
+            // Countdown
+            const startCountdown = useCallback(() => {
+                clearCountdown();
+                setCountdown(60);
+                
+                countdownRef.current = setInterval(() => {
+                    setCountdown(prev => {
+                        if (prev <= 1) {
+                            setStatus('expired');
+                            clearCountdown();
+                            return 0;
+                        }
+                        return prev - 1;
+                    });
+                }, 1000);
+            }, []);
+
+            const clearCountdown = useCallback(() => {
+                if (countdownRef.current) {
+                    clearInterval(countdownRef.current);
+                    countdownRef.current = null;
+                }
+            }, []);
+
+            // Render QR Code
+            const renderQRCode = useCallback(async (data) => {
+                if (!canvasRef.current) return;
+
+                try {
+                    // Simular QR Code simples
+                    const canvas = canvasRef.current;
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 256;
+                    canvas.height = 256;
+                    
+                    // Fundo branco
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, 256, 256);
+                    
+                    // Simular QR Code
+                    ctx.fillStyle = '#000000';
+                    for (let i = 0; i < 25; i++) {
+                        for (let j = 0; j < 25; j++) {
+                            if ((i + j) % 2 === 0) {
+                                ctx.fillRect(i * 10, j * 10, 8, 8);
+                            }
+                        }
+                    }
+                } catch (error) {
+                    console.error('Erro ao renderizar QR Code:', error);
+                }
+            }, []);
+
+            useEffect(() => {
+                if (qrData) {
+                    renderQRCode(qrData);
+                }
+            }, [qrData, renderQRCode]);
+
+            // Refresh QR
+            const handleRefreshQR = useCallback(() => {
+                if (isGenerating) return;
+                
+                setIsGenerating(true);
+                setStatus('waiting-qr');
+                setQrData(null);
+                clearCountdown();
+                
+                if (wsRef.current?.readyState === WebSocket.OPEN) {
+                    wsRef.current.send(JSON.stringify({ action: 'refresh-qr' }));
+                }
+                
+                setTimeout(() => setIsGenerating(false), 1000);
+            }, [isGenerating, clearCountdown]);
+
+            // Render status
+            const renderStatus = () => {
+                switch (status) {
+                    case 'connecting':
+                        return (
+                            <div className="status connecting">
+                                <div style={{animation: 'spin 1s linear infinite', display: 'inline-block', marginRight: '10px'}}>⏳</div>
+                                Conectando...
+                            </div>
+                        );
+                    case 'waiting-qr':
+                        return (
+                            <div className="status waiting">
+                                <div style={{animation: 'pulse 1s infinite', display: 'inline-block', marginRight: '10px'}}>⏳</div>
+                                Aguardando QR do servidor...
+                            </div>
+                        );
+                    case 'scan-qr':
+                        return (
+                            <div className="status scanning">
+                                <p>Escaneie o QR Code com o WhatsApp</p>
+                                <p>Expira em: {countdown}s</p>
+                            </div>
+                        );
+                    case 'connected':
+                        return (
+                            <div className="status connected">
+                                <div style={{display: 'inline-block', marginRight: '10px'}}>✅</div>
+                                WhatsApp conectado com sucesso!
+                            </div>
+                        );
+                    case 'expired':
+                        return (
+                            <div className="status error">
+                                <p>QR Code expirado</p>
+                                <button onClick={handleRefreshQR} disabled={isGenerating}>
+                                    {isGenerating ? 'Gerando...' : '🔄 Gerar novo QR'}
+                                </button>
+                            </div>
+                        );
+                    case 'error':
+                        return (
+                            <div className="status error">
+                                <p>{error || 'Erro desconhecido'}</p>
+                                <button onClick={handleRefreshQR} disabled={isGenerating}>
+                                    {isGenerating ? 'Gerando...' : '🔄 Tentar novamente'}
+                                </button>
+                            </div>
+                        );
+                    default:
+                        return null;
+                }
+            };
+
+            return (
+                <div>
+                    <div className="qr-container">
+                        {status === 'scan-qr' ? (
+                            <canvas ref={canvasRef} />
+                        ) : (
+                            <div className="overlay">
+                                {status === 'waiting-qr' && <div style={{animation: 'pulse 1s infinite'}}>⏳</div>}
+                                {status === 'connected' && <div style={{color: 'green'}}>✅</div>}
+                                {status === 'expired' && <div style={{color: 'red'}}>⏰</div>}
+                                {status === 'error' && <div style={{color: 'red'}}>❌</div>}
+                            </div>
+                        )}
+                    </div>
+                    
+                    {renderStatus()}
+                    
+                    {status === 'connected' && (
+                        <div style={{textAlign: 'center', marginTop: '20px'}}>
+                            <button onClick={handleRefreshQR}>
+                                🔄 Gerar novo QR
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function App() {
+            return (
+                <WhatsappQRClient 
+                    serverUrl="ws://localhost:8080/stream"
+                    onConnected={() => {
+                        console.log('🎉 WhatsApp conectado!');
+                        alert('WhatsApp conectado com sucesso!');
+                    }}
+                    onError={(error) => {
+                        console.error('❌ Erro:', error);
+                        alert('Erro: ' + error);
+                    }}
+                />
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
+

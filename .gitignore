@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+dist/
+
+# Environment files
+.env*
+
+# Backups and temp
+backups/
+temp/
+backup_*/
+backup-
+.backup*/
+ws-bot/auth/
+ws-bot/auth.backup-*/
+ws-bot-*.log
+server*.log
+
+# Editor/OS
+.DS_Store
+.cursor/
+
+# Supabase temp
+supabase/.temp/
+

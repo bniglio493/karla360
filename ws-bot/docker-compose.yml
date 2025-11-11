@@ -1,0 +1,15 @@
+services:
+  ws-bot:
+    build: .
+    container_name: ws-bot
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - LOG_LEVEL=silent
+      - PAIR_PHONE_E164=${PAIR_PHONE_E164}
+    volumes:
+      - ./auth:/app/auth
+      - ./.env:/app/.env:ro
+

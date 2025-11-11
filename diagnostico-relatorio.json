@@ -1,0 +1,206 @@
+{
+  "timestamp": "2025-10-21T16:30:17.208Z",
+  "summary": {
+    "total": 39,
+    "passed": 27,
+    "failed": 12,
+    "passRate": 69.2
+  },
+  "details": [
+    {
+      "name": "Variável NEXT_PUBLIC_SUPABASE_URL",
+      "passed": true,
+      "message": "Configurada (http://127...)"
+    },
+    {
+      "name": "Variável SUPABASE_SERVICE_ROLE_KEY",
+      "passed": true,
+      "message": "Configurada (sb_secret_...)"
+    },
+    {
+      "name": "Variável NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "passed": true,
+      "message": "Configurada (sb_publish...)"
+    },
+    {
+      "name": "Variável OPENAI_API_KEY",
+      "passed": true,
+      "message": "Configurada (sk-proj-AD...)"
+    },
+    {
+      "name": "Variável ANTHROPIC_API_KEY",
+      "passed": false,
+      "message": "Não configurada"
+    },
+    {
+      "name": "Tabela organizations existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela users existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela contacts existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela leads existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela messages existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela conversations existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela ai_agents existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Colunas requeridas em ai_agents",
+      "passed": true,
+      "message": "system_prompt, auto_respond, auto_qualify"
+    },
+    {
+      "name": "Tabela llm_providers existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela organization_settings existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela contact_channels existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela campaigns existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela conversation_summaries existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela conversion_events existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Tabela ai_usage_costs existe",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Migration 045 aplicada",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Trigger trigger_auto_create_lead_from_conversation",
+      "passed": false,
+      "message": "Trigger não encontrado"
+    },
+    {
+      "name": "Trigger trigger_update_preferred_channel",
+      "passed": false,
+      "message": "Trigger não encontrado"
+    },
+    {
+      "name": "Trigger trigger_lead_qualified_conversion",
+      "passed": false,
+      "message": "Trigger não encontrado"
+    },
+    {
+      "name": "Trigger trigger_increment_channel_message_count",
+      "passed": false,
+      "message": "Trigger não encontrado"
+    },
+    {
+      "name": "API GET /api/health",
+      "passed": false,
+      "message": "Status: 404"
+    },
+    {
+      "name": "API GET /api/ai/qualify-lead",
+      "passed": false,
+      "message": "Status: 404"
+    },
+    {
+      "name": "API POST /api/messages/ingest",
+      "passed": false,
+      "message": "Status: 404"
+    },
+    {
+      "name": "API GET /api/analytics/campaigns",
+      "passed": false,
+      "message": "Status: 404"
+    },
+    {
+      "name": "API GET /api/analytics/ai-costs",
+      "passed": false,
+      "message": "Status: 404"
+    },
+    {
+      "name": "Agentes IA cadastrados",
+      "passed": false,
+      "message": "0 agente(s)"
+    },
+    {
+      "name": "Contatos cadastrados",
+      "passed": false,
+      "message": "0 contato(s)"
+    },
+    {
+      "name": "Arquivo src/lib/ai/lead-qualifier.ts",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo src/lib/ai/llm-config.ts",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo src/lib/ai/conversation-summarizer.ts",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo src/app/api/ai/qualify-lead/route.ts",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo src/app/api/messages/ingest/route.ts",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo supabase/migrations/045_add_ai_agent_prompts.sql",
+      "passed": true,
+      "message": ""
+    },
+    {
+      "name": "Arquivo supabase/migrations/041_intelligent_triggers.sql",
+      "passed": true,
+      "message": ""
+    }
+  ]
+}

@@ -1,0 +1,381 @@
+import { 
+  makeWASocket, 
+  DisconnectReason, 
+  useMultiFileAuthState,
+  ConnectionState,
+  BaileysEventMap,
+  WASocket,
+  proto
+} from '@whiskeysockets/baileys'
+import pino from 'pino'
+import QRCode from 'qrcode'
+import fs from 'fs'
+import path from 'path'
+import { createServiceClient } from '@/lib/supabase/server'
+
+// CORREÇÃO CRÍTICA: Desabilitar extensões WebSocket nativas que causam bufferUtil.mask error
+process.env.WS_NO_BUFFER_UTIL = 'true'
+process.env.WS_NO_UTF_8_VALIDATE = 'true'
+
+// Configuração do logger para resolver o erro "logger.child is not a function"
+const logger = pino({ 
+  level: 'silent'
+})
+
+export interface WhatsAppStatus {
+  isConnected: boolean
+  qrCode?: string
+  phoneNumber?: string
+  error?: string
+  lastUpdated: string
+}
+
+export class BaileysWhatsAppService {
+  private socket: WASocket | null = null
+  private agentId: string
+  private isConnecting: boolean = false
+  private reconnectAttempts: number = 0
+  private maxReconnectAttempts: number = 5
+  private reconnectDelay: number = 5000 // 5 segundos
+  private status: WhatsAppStatus = {
+    isConnected: false,
+    lastUpdated: new Date().toISOString()
+  }
+
+  constructor(agentId: string) {
+    this.agentId = agentId
+    console.log(`🔧 BaileysWhatsAppService criado para agente: ${agentId}`)
+  }
+
+  /**
+   * Inicializa a conexão WhatsApp usando Baileys
+   */
+  async initialize(): Promise<void> {
+    if (this.isConnecting) {
+      console.log('⚠️ Conexão já em andamento, ignorando...')
+      return
+    }
+
+    this.isConnecting = true
+    console.log(`🚀 Inicializando Baileys WhatsApp para agente: ${this.agentId}`)
+
+    try {
+      // FORÇAR LIMPEZA DE SESSÃO - Sempre limpar para garantir QR Code
+      const sessionPath = `baileys_session_${this.agentId}`
+      
+      try {
+        if (fs.existsSync(sessionPath)) {
+          console.log('🗑️ Limpando sessão anterior para forçar novo QR Code...')
+          fs.rmSync(sessionPath, { recursive: true, force: true })
+        }
+      } catch (error) {
+        console.log('⚠️ Erro ao limpar sessão anterior:', error)
+      }
+
+      // DELAY PARA GARANTIR QUE A SESSÃO FOI LIMPA
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      
+      // CRIAR ESTADO COMPLETAMENTE NOVO - Forçar QR Code
+      console.log('🔧 Criando estado completamente novo para forçar QR Code...')
+      const { state, saveCreds } = await useMultiFileAuthState(sessionPath)
+      
+      // DEBUG: Verificar estado de autenticação
+      console.log('🔍 Estado de autenticação:', {
+        hasCreds: !!state.creds,
+        hasKeys: !!state.keys,
+        hasMe: !!state.me,
+        credsType: state.creds ? typeof state.creds : 'undefined'
+      })
+      
+      // Criar socket com configurações para evitar erro 405
+      this.socket = makeWASocket({
+        auth: state,
+        logger: logger,
+        // CONFIGURAÇÕES PARA EVITAR ERRO 405 (Method Not Allowed)
+        browser: ['Fokus360', 'Chrome', '1.0.0'],
+        connectTimeoutMs: 60_000,
+        keepAliveIntervalMs: 30_000,
+        retryRequestDelayMs: 250,
+        maxMsgRetryCount: 5,
+        defaultQueryTimeoutMs: 0,
+        shouldIgnoreJid: () => false,
+        markOnlineOnConnect: true,
+        // Configuração de WebSocket para evitar erro 405
+        generateHighQualityLinkPreview: false,
+        // Usar apenas o essencial para gerar QR Code
+      })
+
+      // Configurar listeners de eventos
+      this.setupEventListeners(saveCreds)
+      
+      console.log('✅ Baileys WhatsApp inicializado com sucesso')
+      
+    } catch (error) {
+      console.error('❌ Erro ao inicializar Baileys WhatsApp:', error)
+      this.updateStatus({
+        isConnected: false,
+        error: `Erro de inicialização: ${error instanceof Error ? error.message : 'Erro desconhecido'}`,
+        lastUpdated: new Date().toISOString()
+      })
+      this.isConnecting = false
+      throw error
+    }
+  }
+
+  /**
+   * Configura todos os listeners de eventos do Baileys
+   */
+  private setupEventListeners(saveCreds: () => Promise<void>): void {
+    if (!this.socket) return
+
+    // Salvar credenciais quando atualizadas
+    this.socket.ev.on('creds.update', saveCreds)
+
+    // Evento de QR Code e conexão
+    this.socket.ev.on('connection.update', async (update: Partial<ConnectionState>) => {
+      const { connection, lastDisconnect, qr } = update
+      
+      // DEBUG DETALHADO
+      console.log('🔄 Atualização de conexão:', { 
+        connection, 
+        lastDisconnect: !!lastDisconnect, 
+        qr: !!qr,
+        qrValue: qr ? qr.substring(0, 50) + '...' : 'null',
+        lastDisconnectError: lastDisconnect?.error ? {
+          message: lastDisconnect.error.message,
+          statusCode: (lastDisconnect.error as any)?.output?.statusCode,
+          name: lastDisconnect.error.name
+        } : 'null'
+      })
+
+      // MONITORAMENTO DE QR CODE
+      if (qr) {
+        console.log('📱 QR Code recebido, exibindo no terminal...')
+        try {
+          // Gerar QR Code como string ASCII para o terminal
+          const qrString = await QRCode.toString(qr, { type: 'terminal', small: true })
+          console.log(qrString)
+        } catch (error) {
+          console.log('QR Code (string):', qr)
+        }
+        this.updateStatus({
+          isConnected: false,
+          qrCode: qr,
+          lastUpdated: new Date().toISOString()
+        })
+      }
+
+      // LÓGICA DE AUTO-RECONEXÃO CORRIGIDA
+      if (connection === 'close') {
+        const statusCode = (lastDisconnect?.error as any)?.output?.statusCode
+        const isLoggedOut = statusCode === DisconnectReason.loggedOut
+        const shouldReconnect = !isLoggedOut && this.reconnectAttempts < this.maxReconnectAttempts
+        
+        console.log('🔌 Conexão fechada:', { 
+          statusCode, 
+          isLoggedOut, 
+          shouldReconnect, 
+          attempts: this.reconnectAttempts 
+        })
+
+        if (isLoggedOut) {
+          // LOGOUT DEFINITIVO - Deletar sessão e forçar novo login
+          console.log('🚪 Logout definitivo detectado, limpando sessão...')
+          const sessionPath = `baileys_session_${this.agentId}`
+          try {
+            if (fs.existsSync(sessionPath)) {
+              fs.rmSync(sessionPath, { recursive: true, force: true })
+              console.log('🗑️ Sessão deletada com sucesso')
+            }
+          } catch (error) {
+            console.log('⚠️ Erro ao deletar sessão:', error)
+          }
+          
+          this.isConnecting = false
+          this.reconnectAttempts = 0
+          
+          // Reinicializar imediatamente para forçar QR Code
+          setTimeout(() => {
+            this.initialize().catch(console.error)
+          }, 1000)
+          
+        } else if (shouldReconnect) {
+          // FALHA RECUPERÁVEL - Tentar reconectar
+          console.log(`🔄 Tentativa de reconexão ${this.reconnectAttempts + 1}/${this.maxReconnectAttempts}`)
+          this.reconnectAttempts++
+          this.isConnecting = false
+          
+          setTimeout(() => {
+            this.initialize().catch(console.error)
+          }, this.reconnectDelay)
+          
+        } else {
+          // LIMITE DE TENTATIVAS ATINGIDO
+          console.log('❌ Reconexão não possível ou limite de tentativas atingido')
+          this.updateStatus({
+            isConnected: false,
+            error: 'Conexão perdida e reconexão falhou',
+            lastUpdated: new Date().toISOString()
+          })
+          this.isConnecting = false
+        }
+        
+      } else if (connection === 'open') {
+        // CONEXÃO ESTABELECIDA COM SUCESSO
+        console.log('✅ Conectado ao WhatsApp!')
+        this.reconnectAttempts = 0
+        this.isConnecting = false
+        this.updateStatus({
+          isConnected: true,
+          qrCode: undefined, // Limpar QR Code quando conectado
+          lastUpdated: new Date().toISOString()
+        })
+      }
+    })
+
+    // Evento de mensagens recebidas
+    this.socket.ev.on('messages.upsert', async (m) => {
+      const msg = m.messages[0]
+      if (!msg.message) return
+
+      console.log('📨 Mensagem recebida:', msg.message)
+
+      // Responder a mensagens que contenham "estável"
+      const messageText = msg.message.conversation || 
+                         msg.message.extendedTextMessage?.text || 
+                         ''
+
+      if (messageText.toLowerCase().includes('estável')) {
+        console.log('🤖 Respondendo com mensagem de teste...')
+        await this.sendMessage(msg.key.remoteJid!, 'Eu sou estável com o Baileys! 🚀')
+      }
+    })
+
+    // Evento de presença (online/offline)
+    this.socket.ev.on('presence.update', (presence) => {
+      console.log('👤 Presença atualizada:', presence)
+    })
+
+    // Evento de contatos
+    this.socket.ev.on('contacts.update', (contacts) => {
+      console.log('📇 Contatos atualizados:', contacts.length)
+    })
+  }
+
+  /**
+   * Envia uma mensagem de texto
+   */
+  async sendMessage(jid: string, message: string): Promise<void> {
+    if (!this.socket) {
+      throw new Error('Socket não inicializado')
+    }
+
+    try {
+      await this.socket.sendMessage(jid, { text: message })
+      console.log('✅ Mensagem enviada:', message)
+    } catch (error) {
+      console.error('❌ Erro ao enviar mensagem:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Obtém o status atual da conexão
+   */
+  getStatus(): WhatsAppStatus {
+    return { ...this.status }
+  }
+
+  /**
+   * Atualiza o status e salva no banco de dados
+   */
+  private async updateStatus(newStatus: Partial<WhatsAppStatus>): Promise<void> {
+    this.status = { ...this.status, ...newStatus }
+    
+    try {
+      const supabase = createServiceClient()
+      
+      // Atualizar status no banco de dados
+      const { error } = await supabase
+        .from('ai_agent_channels')
+        .update({
+          config: this.status,
+          updated_at: new Date().toISOString()
+        })
+        .eq('agent_id', this.agentId)
+        .eq('channel_type', 'WHATSAPP_WEB')
+
+      if (error) {
+        console.error('❌ Erro ao atualizar status no banco:', error)
+      } else {
+        console.log('✅ Status atualizado no banco de dados')
+      }
+    } catch (error) {
+      console.error('❌ Erro ao salvar status:', error)
+    }
+  }
+
+  /**
+   * Desconecta o socket
+   */
+  async disconnect(): Promise<void> {
+    if (this.socket) {
+      console.log('🔌 Desconectando Baileys WhatsApp...')
+      await this.socket.logout()
+      this.socket = null
+      this.isConnecting = false
+      this.updateStatus({
+        isConnected: false,
+        lastUpdated: new Date().toISOString()
+      })
+      console.log('✅ Desconectado com sucesso')
+    }
+  }
+
+  /**
+   * Verifica se está conectado
+   */
+  isConnected(): boolean {
+    return this.status.isConnected && this.socket !== null
+  }
+
+  /**
+   * Obtém informações do socket
+   */
+  getSocketInfo(): any {
+    if (!this.socket) return null
+    
+    return {
+      user: this.socket.user,
+      isConnected: this.isConnected(),
+      status: this.status
+    }
+  }
+}
+
+// Singleton para gerenciar instâncias por agente
+class BaileysManager {
+  private static instances: Map<string, BaileysWhatsAppService> = new Map()
+
+  static getInstance(agentId: string): BaileysWhatsAppService {
+    if (!this.instances.has(agentId)) {
+      this.instances.set(agentId, new BaileysWhatsAppService(agentId))
+    }
+    return this.instances.get(agentId)!
+  }
+
+  static async removeInstance(agentId: string): Promise<void> {
+    const instance = this.instances.get(agentId)
+    if (instance) {
+      await instance.disconnect()
+      this.instances.delete(agentId)
+    }
+  }
+
+  static getAllInstances(): Map<string, BaileysWhatsAppService> {
+    return new Map(this.instances)
+  }
+}
+
+export { BaileysManager }
+export default BaileysWhatsAppService

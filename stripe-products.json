@@ -1,0 +1,65 @@
+[
+  {
+    "name": "Karla360 Corretor Básico",
+    "product_id": "prod_THwIO9qEWolPSS",
+    "price_id": "price_1SLMQAItIDC4tywO4GVSPaOK",
+    "plan_type": "CORRETOR_BASIC",
+    "price_monthly": 97
+  },
+  {
+    "name": "Karla360 Corretor Pro",
+    "product_id": "prod_THwIkb0D3xE6pR",
+    "price_id": "price_1SLMQAItIDC4tywO8uCJLvqM",
+    "plan_type": "CORRETOR_PRO",
+    "price_monthly": 197
+  },
+  {
+    "name": "Karla360 Corretor Premium",
+    "product_id": "prod_THwIGlpWhK6I6D",
+    "price_id": "price_1SLMQBItIDC4tywOv5LZSQh0",
+    "plan_type": "CORRETOR_PREMIUM",
+    "price_monthly": 397
+  },
+  {
+    "name": "Karla360 Imobiliária Starter",
+    "product_id": "prod_THwILF3hChEZIz",
+    "price_id": "price_1SLMQCItIDC4tywOd6RepSlP",
+    "plan_type": "IMOBILIARIA_STARTER",
+    "price_monthly": 497
+  },
+  {
+    "name": "Karla360 Imobiliária Growth",
+    "product_id": "prod_THwIW8OBesZn6p",
+    "price_id": "price_1SLMQCItIDC4tywOHYoWL4R4",
+    "plan_type": "IMOBILIARIA_GROWTH",
+    "price_monthly": 997
+  },
+  {
+    "name": "Karla360 Imobiliária Enterprise",
+    "product_id": "prod_THwIlDTLgfpJKt",
+    "price_id": "price_1SLMQDItIDC4tywOdoNSxNsW",
+    "plan_type": "IMOBILIARIA_ENTERPRISE",
+    "price_monthly": 1997
+  },
+  {
+    "name": "Karla360 Broker Standard",
+    "product_id": "prod_THwIa6gwztEPAG",
+    "price_id": "price_1SLMQEItIDC4tywOv1OhqiUb",
+    "plan_type": "BROKER_STANDARD",
+    "price_monthly": 1497
+  },
+  {
+    "name": "Karla360 Broker Professional",
+    "product_id": "prod_THwIpmTLUfMtKl",
+    "price_id": "price_1SLMQFItIDC4tywOLagK0mO9",
+    "plan_type": "BROKER_PROFESSIONAL",
+    "price_monthly": 2997
+  },
+  {
+    "name": "Karla360 Broker Enterprise",
+    "product_id": "prod_THwIQ6ZDP6ZLXi",
+    "price_id": "price_1SLMQFItIDC4tywOypiveZVW",
+    "plan_type": "BROKER_ENTERPRISE",
+    "price_monthly": 5000
+  }
+]

@@ -1,0 +1,70 @@
+-- Corrigir função RPC para garantir que funciona
+DROP FUNCTION IF EXISTS insert_message_safe CASCADE;
+
+CREATE OR REPLACE FUNCTION insert_message_safe(
+  p_contact_id UUID,
+  p_external_id TEXT,
+  p_channel message_channel,
+  p_direction message_direction,
+  p_content TEXT,
+  p_thread_id TEXT,
+  p_organization_id UUID,
+  p_created_by UUID,
+  p_updated_by UUID,
+  p_agent_id UUID DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  direction message_direction,
+  channel message_channel,
+  contact_id UUID
+) 
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_message_id UUID;
+  v_direction message_direction;
+  v_channel message_channel;
+  v_contact_id UUID;
+BEGIN
+  -- ✅ Inserir mensagem SEM campo status (usa DEFAULT)
+  INSERT INTO messages (
+    contact_id,
+    external_id,
+    channel,
+    direction,
+    content,
+    thread_id,
+    organization_id,
+    created_by,
+    updated_by,
+    agent_id
+  ) VALUES (
+    p_contact_id,
+    p_external_id,
+    p_channel,
+    p_direction,
+    p_content,
+    p_thread_id,
+    p_organization_id,
+    p_created_by,
+    p_updated_by,
+    p_agent_id
+  )
+  RETURNING messages.id, messages.direction, messages.channel, messages.contact_id
+  INTO v_message_id, v_direction, v_channel, v_contact_id;
+  
+  -- ✅ Retornar dados da mensagem inserida
+  RETURN QUERY SELECT v_message_id, v_direction, v_channel, v_contact_id;
+  
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'Erro ao inserir mensagem: %', SQLERRM;
+  -- Retornar vazio em caso de erro
+  RETURN;
+END;
+$$;
+
+COMMENT ON FUNCTION insert_message_safe IS 'Função segura para inserir mensagens. NÃO inclui campo status - usa DEFAULT do banco.';
+
